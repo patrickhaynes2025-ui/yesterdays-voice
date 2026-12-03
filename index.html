@@ -370,34 +370,34 @@ void main(){ float L=texture2D(uPressure,vL).x, R=texture2D(uPressure,vR).x, T=t
   heightOut: H + `uniform sampler2D uDye; void main(){ vec4 d=texture2D(uDye,vUv); gl_FragColor=vec4(d.g,d.g,d.g,1.0); }`,
   /* the 3D pass: ray-march the height field from a tilted, swaying camera */
   shade: H + PALETTE + `uniform sampler2D uDye, uHgt, uVel; uniform vec2 hTexel, tilt; uniform float depth, aspect, energy, pulse, time, ocean;
-/* open sea: five smooth swell trains seen in perspective, dragged by the visitor's hand */
-float wave(vec2 P, vec2 dir, float k, float a, float t){
-  float ph=dot(P,normalize(dir))*k-t*0.18*sqrt(9.8*k)*1.0;
-  float v=0.5+0.5*sin(ph); return a*v*v*(1.6-0.6*v);
-}
+/* open sea: many wind waves from scattered directions, each a sharp-crested trochoid (exp(sin)),
+   with each wave dragging the next so no two crests repeat: no lines, no lattice */
 vec2 seaP(vec2 p){
   float fy=1.0/(1.22-p.y*0.92);
   vec2 P=vec2((p.x-0.5)*aspect*fy*0.9, fy*1.6);
-  P+=texture2D(uVel,p).xy*0.0009*fy;
-  P+=vec2(0.55*sin(P.y*0.6+time*0.05), 0.4*sin(P.x*0.45-time*0.04));
+  vec2 dv=texture2D(uVel,p).xy*0.0011*fy; P+=dv/(1.0+length(dv)*2.5);   /* the hand drags the water, softly capped so it never forms a lens */
   return P;
+}
+float waves(vec2 P, int n){
+  P*=2.3; float it=0.0, f=1.0, sp=1.6, wt=1.0, sv=0.0, sw=0.0;
+  for(int i=0;i<24;i++){ if(i>=n) break;
+    vec2 dir=vec2(sin(it),cos(it));
+    float x=dot(dir,P)*f+time*sp;
+    float w=exp(sin(x)-1.0), dx=w*cos(x);
+    P-=dir*dx*wt*0.42;
+    sv+=w*wt; sw+=wt;
+    wt*=0.81; f*=1.19; sp*=1.07; it+=1232.399963; }
+  return sv/sw;
 }
 float sea(vec2 p){
   float fy=1.0/(1.22-p.y*0.92);
-  vec2 P=seaP(p);
-  float t=time;
-  float h=wave(P,vec2(0.15,1.0),4.6,1.0,t)+wave(P,vec2(-0.4,1.0),6.9,0.62,t)+wave(P,vec2(0.65,1.0),10.2,0.36,t)
-         +wave(P,vec2(-0.8,1.0),14.5,0.2,t)+wave(P,vec2(0.05,1.0),2.7,0.55,t);
-  h/=2.73;
+  float h=waves(seaP(p),4);
   float relief=clamp(1.45/fy,0.25,1.0);
-  return 0.08+h*0.78*relief;
+  float stir=smoothstep(0.0,1.2,texture2D(uHgt,p).r);
+  return 0.1+clamp((h-0.12)*1.25,0.0,1.0)*0.62*relief*(1.0+stir*0.25);
 }
-/* fine wind ripples riding on the swells: smooth sines only, used for lighting, never for the silhouette */
-float ripple(vec2 P){
-  float t=time;
-  return (wave(P,vec2(0.35,1.0),31.0,0.5,t)+wave(P,vec2(-0.55,1.0),47.0,0.32,t)+wave(P,vec2(0.9,1.0),71.0,0.18,t))*0.022;
-}
-float Hs(vec2 p){ float b=texture2D(uHgt,p).r; return ocean>0.5 ? sea(p)+b*0.4 : b; }
+float seaFine(vec2 p){ return waves(seaP(p),22); }
+float Hs(vec2 p){ float b=texture2D(uHgt,p).r; return ocean>0.5 ? sea(p) : b; }
 void main(){
   vec2 uv=0.5+(vUv-0.5)*0.88;                        /* frame inside the fluid so rays never leave it */
   vec2 persp=(vUv-0.5)*0.55;
@@ -413,9 +413,12 @@ void main(){
   for(int i=0;i<7;i++){ float hm=(h+hp)*0.5; vec2 pm=p0+d*(1.05-hm); if(Hs(pm)>=hm){ h=hm; p=pm; } else { hp=hm; pp=pm; } }
   vec2 e=hTexel*1.5;
   float hx=Hs(p+vec2(e.x,0.0))-Hs(p-vec2(e.x,0.0)), hy=Hs(p+vec2(0.0,e.y))-Hs(p-vec2(0.0,e.y));
-  if(ocean>0.5){ float fade=1.0-smoothstep(0.35,0.85,vUv.y);
-    hx+=(ripple(seaP(p+vec2(e.x,0.0)))-ripple(seaP(p-vec2(e.x,0.0))))*fade;
-    hy+=(ripple(seaP(p+vec2(0.0,e.y)))-ripple(seaP(p-vec2(0.0,e.y))))*fade; }
+  if(ocean>0.5){ /* surface normal from the full wave spectrum: the fine chop that makes water read as water */
+    vec2 eo=hTexel*0.9; float fade=1.0-smoothstep(0.3,0.95,vUv.y)*0.72;   /* far chop melts into a smooth sheen instead of glittering noise */
+    float relief=clamp(1.45*(1.22-p.y*0.92),0.25,1.0);
+    float amp=0.6*relief*fade*(1.0+smoothstep(0.0,1.2,texture2D(uHgt,p).r)*0.5);             /* where you stir, the sea gets choppier */
+    hx=(seaFine(p+vec2(eo.x,0.0))-seaFine(p-vec2(eo.x,0.0)))*amp*(e.x/eo.x);
+    hy=(seaFine(p+vec2(0.0,eo.y))-seaFine(p-vec2(0.0,eo.y)))*amp*(e.y/eo.y); }
   vec4 dy=texture2D(uDye,p);
   vec3 n=normalize(vec3(-hx/(2.0*e.x*aspect)*depth*1.9, -hy/(2.0*e.y)*depth*1.9, 1.0));
   vec3 alb=pal(dy.r);
@@ -431,37 +434,32 @@ void main(){
   float ring=(Hs(p+vec2(0.035/aspect,0.0))+Hs(p-vec2(0.035/aspect,0.0))+Hs(p+vec2(0.0,0.035))+Hs(p-vec2(0.0,0.035)))*0.25;
   float ao=clamp(0.62+(h-ring)*3.2+h*0.3,0.32,1.12);
   if(ocean>0.5){
-    /* luminous sea: ink-blue troughs, light glowing through the swells, ice-white silk lines on the wave faces */
-    vec3 H0=normalize(L1+V);
-    vec2 P=seaP(p);
-    float face=smoothstep(0.18,0.85,h);
-    vec3 w=mix(vec3(0.004,0.02,0.07),vec3(0.06,0.22,0.52),face);
-    w=mix(w,vec3(0.40,0.64,0.92),smoothstep(0.55,0.95,h)*0.75);
-    w*=0.55+0.6*wrap;
-    /* light passing through thin water */
-    w+=vec3(0.22,0.52,0.92)*smoothstep(0.4,0.9,h)*(0.3+0.7*clamp(dot(V,-L2)+0.6,0.0,1.0))*0.45;
-    /* silk: fine lines that follow each swell's front, drifting with it (pure sines, so no grain) */
-    float ph=dot(P,normalize(vec2(0.15,1.0)))*4.6-time*0.18*sqrt(9.8*4.6);
-    float ph2=dot(P,normalize(vec2(-0.4,1.0)))*6.9-time*0.18*sqrt(9.8*6.9);
-    float warp=0.9*sin(P.x*1.3+time*0.07)+0.5*sin(P.x*3.1-P.y*0.7+time*0.11);
-    float s1=pow(0.5+0.5*sin(ph*7.0+warp), 10.0), s2=pow(0.5+0.5*sin(ph2*6.0-warp*0.8+1.7), 12.0);
-    float near=1.0-smoothstep(0.3,0.8,vUv.y);
-    float silk=(s1*0.7+s2*0.45)*smoothstep(0.3,0.8,h)*near;
-    w+=vec3(0.66,0.84,1.0)*silk*0.42;
-    /* foam lace along the brightest crests: where two line sets cross on a crest */
+    /* moonlit sea: deep water below, light scattering up through the thin crests, the sky mirrored by Fresnel */
+    float far=smoothstep(0.0,1.0,vUv.y);
+    vec3 Vw=normalize(vec3((vUv.x-0.5)*0.35,-mix(1.1,5.5,far*far),1.0));    /* we look further across the water toward the top */
+    vec3 Lm=normalize(vec3(-0.12,3.2,1.0));                                   /* a low moon beyond the swell */
+    float fr=0.02+0.98*pow(1.0-clamp(dot(n,Vw),0.0,1.0),5.0);
+    vec3 rr=reflect(-Vw,n);
+    float el=clamp(rr.z,0.0,1.0);
+    vec3 sky=mix(vec3(0.24,0.42,0.66),vec3(0.03,0.08,0.19),pow(el,0.6));   /* bright haze at the horizon, ink overhead */
+    sky+=vec3(0.75,0.86,1.0)*pow(max(dot(rr,Lm),0.0),9.0)*0.5;
+    float crestH=smoothstep(0.35,0.95,h);
+    vec3 deepC=vec3(0.002,0.016,0.045);
+    vec3 sss=vec3(0.05,0.30,0.50)*pow(crestH,1.4)*(0.45+0.55*clamp(dot(Vw.xy,-Lm.xy)*0.5+0.6,0.0,1.0));
+    vec3 w=deepC+sss*(0.7+0.5*wrap);
+    w=mix(w,sky,clamp(fr,0.0,1.0));
+    float sp=max(dot(rr,Lm),0.0);
+    w+=vec3(0.92,0.97,1.0)*(pow(sp,900.0)*2.4+pow(sp,120.0)*0.22)*(1.0+pulse*0.4);   /* glitter path of the moon */
+    /* whitecaps only where the sea itself breaks or the visitor churns it: smooth, never speckled */
     float steep=1.0-n.z;
-    float crest=smoothstep(0.6,0.92,h)*smoothstep(0.05,0.3,steep);
-    float lace=s1*s2*4.0+pow(0.5+0.5*sin(ph*15.0+warp*2.0),6.0)*0.5;
-    w=mix(w,vec3(0.90,0.95,1.0),clamp(crest*(0.45+lace*0.6),0.0,0.9));
-    vec3 rr=reflect(-V,n);
-    float fre=0.03+0.97*pow(1.0-clamp(dot(n,V),0.0,1.0),5.0);
-    vec3 sky=mix(vec3(0.0,0.012,0.045),vec3(0.07,0.26,0.62),smoothstep(-0.2,0.9,rr.y));
-    w=mix(w,sky,fre*0.4);
-    w+=vec3(0.88,0.95,1.0)*(pow(max(dot(n,H0),0.0),160.0)*1.6+pow(max(dot(n,H0),0.0),22.0)*0.14)*(1.0+pulse*0.4);
-    w+=vec3(0.7,0.88,1.0)*dy.b*0.32;
-    w=mix(w,vec3(0.0,0.002,0.008),smoothstep(0.5,0.97,vUv.y));   /* the sea falls away into darkness */
+    float cap=smoothstep(0.78,0.98,h)*smoothstep(0.12,0.4,steep)*(1.0-far);
+    float churn=smoothstep(0.3,1.2,texture2D(uHgt,p).r)*smoothstep(0.6,0.95,h)*0.6;
+    w=mix(w,vec3(0.78,0.86,0.94),clamp(cap*0.5+churn*0.4,0.0,0.75));
+    w+=vec3(0.55,0.78,1.0)*dy.b*0.14*(0.4+crestH);
+    /* the sea fades into haze at the horizon */
+    w=mix(w,vec3(0.05,0.10,0.19),smoothstep(0.62,0.98,vUv.y)*0.85);
     w*=1.0+energy*0.12;
-    w=(1.0-exp(-w*1.35))/0.93;   /* soft shoulder: whites glow, never blow out */
+    w=(1.0-exp(-w*1.5))/0.94;   /* soft shoulder: whites glow, never blow out */
     gl_FragColor=vec4(w,1.0); return;
   }
   vec3 deep=pow(alb,vec3(1.7));                       /* shadows stay saturated, never grey */
