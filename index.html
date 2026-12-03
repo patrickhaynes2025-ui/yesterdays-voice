@@ -376,7 +376,7 @@ void main(){ float L=texture2D(uPressure,vL).x, R=texture2D(uPressure,vR).x, T=t
 void main(){ vec4 c=texture2D(uSrc,vUv), l=texture2D(uSrc,vL), r=texture2D(uSrc,vR), t=texture2D(uSrc,vT), b=texture2D(uSrc,vB);
   float h=(l.r+r.r+t.r+b.r)*0.5-c.g;
   vec2 e=min(vUv,1.0-vUv); h*=damp*mix(0.86,1.0,smoothstep(0.0,0.07,min(e.x,e.y)));   /* the far edges absorb, so rings never bounce back */
-  float glow=mix(c.b,(l.b+r.b+t.b+b.b)*0.25,0.3)*0.998+min(abs(h),0.6)*0.03;
+  float glow=mix(c.b,(l.b+r.b+t.b+b.b)*0.25,0.12)*0.988;   /* b: churned white water at the point of impact, settling away */
   gl_FragColor=vec4(h,c.r,min(glow,2.5),1.0); }`,
   ripDrop: H + `uniform sampler2D uSrc; uniform vec2 point, cells; uniform float radius, amount, glow;
 void main(){ vec4 c=texture2D(uSrc,vUv); vec2 d=(vUv-point)*cells; float k=exp(-dot(d,d)/(radius*radius));
@@ -410,7 +410,7 @@ float sea(vec2 p){
   float relief=clamp(1.45/fy,0.25,1.0);
   float stir=smoothstep(0.0,1.2,texture2D(uHgt,p).r);
   float rip=texture2D(uRip,ripUV(p)).r;
-  return 0.1+clamp((h-0.12)*1.25,0.0,1.0)*0.62*relief*(1.0+stir*0.25)+rip*0.025*relief;
+  return 0.1+clamp((h-0.12)*1.25,0.0,1.0)*0.62*relief*(1.0+stir*0.25)+rip*0.04*relief;
 }
 float seaFine(vec2 p){ return waves(seaP(p),22); }
 float Hs(vec2 p){ float b=texture2D(uHgt,p).r; return ocean>0.5 ? sea(p) : b; }
@@ -481,10 +481,11 @@ void main(){
     float churn=smoothstep(0.3,1.2,texture2D(uHgt,p).r)*smoothstep(0.6,0.95,h)*0.6;
     w=mix(w,vec3(0.78,0.86,0.94),clamp(cap*0.5+churn*0.4,0.0,0.75));
     w+=vec3(0.55,0.78,1.0)*dy.b*0.14*(0.4+crestH);
-    /* bioluminescence: where you disturb the water it glows, and each ring carries the light outward */
-    float bio=rp.b*(1.0-far*0.55);
-    float ringL=smoothstep(0.008,0.1,rp.a);                    /* light rides on each ring's slope: rings, never a filled disc */
-    w+=vec3(0.04,0.34,0.80)*min(bio,1.2)*0.2+vec3(0.40,0.88,1.0)*ringL*min(bio*1.6,1.0)*1.35;
+    /* churned water where you strike: broken, moonlit white that follows the wave shapes and settles back */
+    float churnW=smoothstep(0.04,0.9,rp.b);
+    if(churnW>0.001){ float lace=waves(seaP(p)*2.7+vec2(3.1,1.7),6);
+      float fm=churnW*smoothstep(0.32,0.62,lace+churnW*0.25);
+      w=mix(w,vec3(0.56,0.64,0.72)*(0.55+0.6*wrap),clamp(fm*0.7,0.0,0.7)); }
     /* the sea fades into haze at the horizon */
     w=mix(w,vec3(0.05,0.10,0.19),smoothstep(0.62,0.98,vUv.y)*0.85);
     w*=1.0+energy*0.12;
@@ -660,6 +661,7 @@ function initFBOs() {
   if (sim.rip) sim.rip.free();
   const a = aspectNow(), W = 1.12 * a, span = 3.3, ny = PHONE ? 300 : 360, nx = Math.max(96, Math.min(720, Math.round(ny * 2 * W / span)));
   sim.ripM = [W, 1.3, span]; sim.rip = dbl(nx, ny, F.rgba, F.filter);
+  if (sim.ripS) { sim.ripS.free(); sim.ripT.free(); } sim.ripS = fbo(nx, ny, F.rgba, F.filter); sim.ripT = fbo(nx, ny, F.rgba, F.filter);
   initRenderTargets();
   dyeAdvect(0, 1, 0); // paint the wall once so it never starts black
 }
@@ -784,13 +786,19 @@ function render(pulse, flash, tilt) {
   for (const sp of passes) for (const [src, dst, d] of [[sim.hA, sim.hB, [1, 0]], [sim.hB, sim.hA, [0, 1]]]) {
     gl.uniform2f(u.texelSize, src.tx, src.ty); gl.uniform1i(u.uTexture, src.attach(0)); gl.uniform2f(u.dir, d[0] * src.tx * sp, d[1] * src.ty * sp); blit(dst);
   }
+  if (S.ocean && sim.rip) {   /* a soft copy of the ripples, so magnified water up close stays smooth */
+    u = P.blur.bind(); const R = sim.rip;
+    for (const [src, dst, d] of [[R.read, sim.ripT, [1, 0]], [sim.ripT, sim.ripS, [0, 1]]]) {
+      gl.uniform2f(u.texelSize, R.tx, R.ty); gl.uniform1i(u.uTexture, src.attach(0)); gl.uniform2f(u.dir, d[0] * R.tx * 0.8, d[1] * R.ty * 0.8); blit(dst);
+    }
+  }
   u = P.shade.bind();
   gl.uniform2f(u.texelSize, sim.scene.tx, sim.scene.ty); gl.uniform2f(u.hTexel, sim.hA.tx, sim.hA.ty);
   gl.uniform1i(u.uDye, sim.dye.read.attach(0)); gl.uniform1i(u.uHgt, sim.hA.attach(1));
   gl.uniform2f(u.tilt, tilt[0], tilt[1]); gl.uniform1f(u.depth, (S.ocean ? 0.13 : CFG.DEPTH) * (1 + pulse * 0.08));
   gl.uniform1f(u.aspect, a); gl.uniform1f(u.energy, S.I); gl.uniform1f(u.pulse, pulse); gl.uniform1f(u.time, S.time);
   gl.uniform1i(u.uVel, sim.vel.read.attach(2)); gl.uniform1f(u.ocean, S.ocean ? 1 : 0);
-  if (sim.rip) { gl.uniform1i(u.uRip, sim.rip.read.attach(4)); gl.uniform2f(u.ripTx, sim.rip.tx, sim.rip.ty); gl.uniform3f(u.ripM, ...sim.ripM); }
+  if (sim.rip) { gl.uniform1i(u.uRip, sim.ripS.attach(4)); gl.uniform2f(u.ripTx, sim.rip.tx, sim.rip.ty); gl.uniform3f(u.ripM, ...sim.ripM); }
   blit(sim.scene);
   }
   u = P.prefilter.bind(); gl.uniform2f(u.texelSize, sim.scene.tx, sim.scene.ty);
@@ -1290,6 +1298,19 @@ function gestureNote(x, y, speed, auto) {
 function waterSplash(x, y, power) {
   if (!A.ctx || !A.on) return;
   const ctx = A.ctx, t = ctx.currentTime + 0.005, pan = (x - 0.5) * 1.4;
+  /* the felt part: a deep body thump as the water gives way, loud enough to read on phone speakers too */
+  { const o = ctx.createOscillator(), o2 = ctx.createOscillator(), gg = g(0), lp = ctx.createBiquadFilter();
+    o.type = 'sine'; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.28);
+    o2.type = 'triangle'; o2.frequency.setValueAtTime(260, t); o2.frequency.exponentialRampToValueAtTime(84, t + 0.2);   /* an octave up, so small speakers carry it */
+    lp.type = 'lowpass'; lp.frequency.value = 420;
+    gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(1.1 * power, t + 0.006); gg.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+    o.connect(gg); o2.connect(lp); const g2 = g(0.35); lp.connect(g2); g2.connect(gg); gg.connect(A.master);
+    o.start(t); o2.start(t); o.stop(t + 1); o2.stop(t + 1); }
+  /* and the low rush of displaced water */
+  { const n = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), gg = g(0); n.buffer = A.noise;
+    lp.type = 'lowpass'; lp.Q.value = 1.2; lp.frequency.setValueAtTime(380, t); lp.frequency.exponentialRampToValueAtTime(90, t + 0.6);
+    gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(0.55 * power, t + 0.02); gg.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
+    chain(n, lp, gg, A.master); n.start(t, Math.random()); n.stop(t + 0.9); }
   for (let i = 0; i < 3; i++) {
     const tt = t + i * 0.055 + Math.random() * 0.03, o = ctx.createOscillator(), gg = g(0), f0 = (320 + Math.random() * 260) * (1.25 - y * 0.45);
     o.frequency.setValueAtTime(f0, tt); o.frequency.exponentialRampToValueAtTime(f0 * 2.7, tt + 0.07);
@@ -1560,7 +1581,7 @@ function burst(x, y, power) {
     splat(x + Math.cos(ang) * 0.012, y + Math.sin(ang) * 0.012 * a, dx, dy, palAt(h0 + i / n), 0.12 * power, 0.9, S.ocean ? 0.18 : 0.35);
   }
   splat(x, y, 0, 0, palAt(h0 + 0.5), 0.22 * power, 0.85, S.ocean ? 0.12 : 0.5);
-  if (S.ocean) ripDrop(x, y, 2.4 * Math.sqrt(power), -2.6 * power, 2.6 * power);
+  if (S.ocean) ripDrop(x, y, 2.6 * Math.sqrt(power), -3.0 * power, 1.4 * power);
   S.flash = Math.max(S.flash, 0.55 * power);
 }
 
@@ -1754,7 +1775,7 @@ function moveFrom(p, nx, ny, dt, auto, gain) {
     } else {
     if (S.ocean) {   /* a wake follows you: soft, overlapping pushes so it reads as one bow wave, not a row of rings */
       const k = Math.min(1, dist * 40) * gain;
-      ripDrop(nx, ny, 4.2, -0.32 * k, 0.5 * k);
+      ripDrop(nx, ny, 3.2, -1.5 * k, 0.07 * k);
     }
     splat(nx, ny, dx * CFG.FORCE * (a < 1 ? a : 1) * gain, dy * CFG.FORCE * gain, col, CFG.RADIUS * (0.7 + Math.min(1.2, sp * 0.5)), amt, (S.ocean ? 0.10 : 0.22) * gain); }
     p.dist += dist;
