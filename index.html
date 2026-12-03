@@ -70,12 +70,16 @@ body.smoke #c{cursor:none}
 #smodes{position:absolute;right:max(16px,env(safe-area-inset-right,0px));top:calc(58px + env(safe-area-inset-top,0px))}
 @media (max-width:640px){#smodes{top:calc(52px + env(safe-area-inset-top,0px))}}
 #data .mode{display:block;opacity:.7;margin-top:3px}
+body.nofs #bFull{display:none}
+/* phones: a tap always brings the controls back, and the way out of full screen or gallery stays visible */
+@media (pointer:coarse){ body.quiet .top{opacity:1!important;pointer-events:auto!important}
+  body.quiet .btns > :not(#bQuiet):not(#bFull), body.quiet .top h1{opacity:0;pointer-events:none} }
+@media (max-width:640px){ body.isfull #bFull{display:inline-flex} body.isfull .btn.wide, body:not(.isfull) #bFull{display:none} }
 @media (min-width:641px){#tap{left:max(16px,env(safe-area-inset-left,0px));transform:none}}
 @media (max-width:640px){
   #data{left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));max-width:none}
   #tap{bottom:calc(104px + env(safe-area-inset-bottom,0px))}
   .btn.wide{display:none}
-  #bFull{display:none}
   .top{gap:6px}
   .top h1{font-size:.84rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
   .btns{gap:4px;flex-shrink:0}
@@ -1634,8 +1638,21 @@ $('#bSmoke').addEventListener('click', () => setLook('smoke', true));
 /* ---------- chrome ---------- */
 let quietT = null;
 function wake() { document.body.classList.remove('quiet'); clearTimeout(quietT); if (S.gallery) quietT = setTimeout(() => document.body.classList.add('quiet'), 5000); }
-function toggleGallery() { S.gallery = !S.gallery; $('#bQuiet').setAttribute('aria-pressed', String(S.gallery)); wake(); }
-function toggleFull() { if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.().catch(() => { }); }
+function toggleGallery() { S.gallery = !S.gallery; const q = $('#bQuiet'); q.setAttribute('aria-pressed', String(S.gallery)); q.textContent = S.gallery ? 'Exit gallery' : 'Gallery mode'; wake(); }
+/* full screen: standard API, Safari's prefixed one, and none at all on iPhone (the button is hidden there) */
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+const fsOK = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+function toggleFull() {
+  const d = document, el = d.documentElement;
+  try {
+    if (fsEl()) { const r = d.exitFullscreen ? d.exitFullscreen() : d.webkitExitFullscreen && d.webkitExitFullscreen(); if (r && r.catch) r.catch(() => { }); }
+    else { const r = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen && el.webkitRequestFullscreen(); if (r && r.catch) r.catch(() => { }); }
+  } catch (e) { }
+}
+function syncFull() { const on = !!fsEl(), b = $('#bFull'); b.textContent = on ? 'Exit full screen' : 'Fullscreen'; b.setAttribute('aria-pressed', String(on)); document.body.classList.toggle('isfull', on); wake(); }
+const syncSoon = () => { syncFull(); setTimeout(syncFull, 250); setTimeout(syncFull, 900); };   /* some browsers report the new state a beat after the event */
+document.addEventListener('fullscreenchange', syncSoon); document.addEventListener('webkitfullscreenchange', syncSoon); addEventListener('resize', syncSoon);
+if (!fsOK) document.body.classList.add('nofs');
 $('#bSound').addEventListener('click', () => (A.on ? soundOff() : soundOn()));
 $('#bCam').addEventListener('click', () => (CAM.live ? camOff() : camOn()));
 for (const b of document.querySelectorAll('#smodes button')) b.addEventListener('click', () => setSmode(b.dataset.m));
