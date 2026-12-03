@@ -1298,19 +1298,6 @@ function gestureNote(x, y, speed, auto) {
 function waterSplash(x, y, power) {
   if (!A.ctx || !A.on) return;
   const ctx = A.ctx, t = ctx.currentTime + 0.005, pan = (x - 0.5) * 1.4;
-  /* the felt part: a deep body thump as the water gives way, loud enough to read on phone speakers too */
-  { const o = ctx.createOscillator(), o2 = ctx.createOscillator(), gg = g(0), lp = ctx.createBiquadFilter();
-    o.type = 'sine'; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.28);
-    o2.type = 'triangle'; o2.frequency.setValueAtTime(260, t); o2.frequency.exponentialRampToValueAtTime(84, t + 0.2);   /* an octave up, so small speakers carry it */
-    lp.type = 'lowpass'; lp.frequency.value = 420;
-    gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(1.1 * power, t + 0.006); gg.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
-    o.connect(gg); o2.connect(lp); const g2 = g(0.35); lp.connect(g2); g2.connect(gg); gg.connect(A.master);
-    o.start(t); o2.start(t); o.stop(t + 1); o2.stop(t + 1); }
-  /* and the low rush of displaced water */
-  { const n = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), gg = g(0); n.buffer = A.noise;
-    lp.type = 'lowpass'; lp.Q.value = 1.2; lp.frequency.setValueAtTime(380, t); lp.frequency.exponentialRampToValueAtTime(90, t + 0.6);
-    gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(0.55 * power, t + 0.02); gg.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
-    chain(n, lp, gg, A.master); n.start(t, Math.random()); n.stop(t + 0.9); }
   for (let i = 0; i < 3; i++) {
     const tt = t + i * 0.055 + Math.random() * 0.03, o = ctx.createOscillator(), gg = g(0), f0 = (320 + Math.random() * 260) * (1.25 - y * 0.45);
     o.frequency.setValueAtTime(f0, tt); o.frequency.exponentialRampToValueAtTime(f0 * 2.7, tt + 0.07);
@@ -1360,14 +1347,14 @@ function drop(x, y) {
   // sub: a felt boom that glides down onto the root
   const o = ctx.createOscillator(), gg = g(0); o.type = 'sine';
   o.frequency.setValueAtTime(mtof(root + 12), t); o.frequency.exponentialRampToValueAtTime(mtof(root), t + 0.22);
-  gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(low ? 0.75 : 0.5, t + 0.008); gg.gain.exponentialRampToValueAtTime(0.0001, t + (low ? 3.2 : 2));
+  gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(low ? 1.15 : 0.85, t + 0.008);   /* sub turned up */ gg.gain.exponentialRampToValueAtTime(0.0001, t + (low ? 3.2 : 2));
   chain(o, gg, A.bass); o.start(t); o.stop(t + 3.4);
   // growl: so the bass reads on small speakers too
   const gr = ctx.createOscillator(), ws = ctx.createWaveShaper(), glp = ctx.createBiquadFilter(), gG = g(0);
   gr.type = 'sawtooth'; gr.frequency.value = mtof(root + 12);
   const curve = new Float32Array(256); for (let i = 0; i < 256; i++) { const k = i / 128 - 1; curve[i] = Math.tanh(k * 2.2); } ws.curve = curve;
   glp.type = 'lowpass'; glp.Q.value = 6; glp.frequency.setValueAtTime(low ? 1400 : 900, t); glp.frequency.exponentialRampToValueAtTime(110, t + 1.4);
-  gG.gain.setValueAtTime(0.0001, t); gG.gain.exponentialRampToValueAtTime(low ? 0.2 : 0.12, t + 0.01); gG.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+  gG.gain.setValueAtTime(0.0001, t); gG.gain.exponentialRampToValueAtTime(low ? 0.3 : 0.2, t + 0.01); gG.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
   chain(gr, ws, glp, gG, A.bass); gr.start(t); gr.stop(t + 1.7);
   droneSwell(t, low ? 0.22 : 0.12);
   // harp sweep: chord tones from the bass to the stars; each strike starts on a different tone
