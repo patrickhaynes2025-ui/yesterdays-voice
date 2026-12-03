@@ -1324,17 +1324,51 @@ function signalSound(far) {
   choirChord(t + 0.25, [ch.bass + 12, ch.pad[1], ch.pad[2] + 12, ch.pad[3] + 12, ch.pad[4] + 12], far ? 7 : 5, far ? 1 : 0.8, 'o', 'a');
 }
 
-async function soundOn() {
+/* phones: Web Audio only starts inside a real tap (iOS counts touchend and click, not always pointerdown),
+   and an iPhone's silent switch mutes Web Audio unless the page plays as media. So every early tap unlocks,
+   the audio session is set to playback, and a silent media element keeps iOS treating this as music. */
+let unlockEl = null;
+function silentWav() {
+  const n = 4410, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+}
+function unlockAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { }
+  try {
+    if (!unlockEl) { unlockEl = document.createElement('audio'); unlockEl.src = silentWav(); unlockEl.loop = true; unlockEl.setAttribute('playsinline', ''); unlockEl.setAttribute('x-webkit-airplay', 'deny'); unlockEl.preload = 'auto'; }
+    const pr = unlockEl.play(); if (pr && pr.catch) pr.catch(() => { });
+  } catch (e) { }
   initAudio(); if (!A.ctx) return;
-  try { await A.ctx.resume(); } catch (e) { }
-  A.on = true; const t = A.ctx.currentTime;
+  if (A.ctx.state !== 'running') { const pr = A.ctx.resume(); if (pr && pr.catch) pr.catch(() => { }); }
+  try { const src = A.ctx.createBufferSource(); src.buffer = A.ctx.createBuffer(1, 1, 22050); src.connect(A.ctx.destination); src.start(0); } catch (e) { }
+}
+function audioReady() { return A.ctx && A.ctx.state === 'running'; }
+for (const ev of ['touchend', 'pointerup', 'click', 'keydown']) {
+  document.addEventListener(ev, e => {
+    if (audioReady() && A.on) return;
+    if (e.target && e.target.closest && e.target.closest('#bSound')) { unlockAudio(); return; }   /* the Sound button toggles itself */
+    if (ev === 'keydown' && (e.key === 'm' || e.key === 'M')) { unlockAudio(); return; }
+    unlockAudio(); if (!A.on && !A.userMuted) soundOn();
+  }, { capture: true, passive: true });
+}
+/* coming back to the tab, or after a phone call, iOS leaves the context suspended or interrupted */
+document.addEventListener('visibilitychange', () => { if (!document.hidden && A.ctx && A.on && A.ctx.state !== 'running') { const pr = A.ctx.resume(); if (pr && pr.catch) pr.catch(() => { }); } });
+
+async function soundOn() {
+  unlockAudio(); A.userMuted = false;
+  if (!A.ctx) return;
+  A.on = true; const t = A.ctx.currentTime;   /* set before any await, so the tap that started it never waits on a promise */
   A.master.gain.cancelScheduledValues(t); A.master.gain.setTargetAtTime(0.9, t, 0.5);
   $('#bSound').setAttribute('aria-pressed', 'true'); $('#tap').hidden = true;
 }
 function soundOff() {
-  if (!A.ctx) return; A.on = false; const t = A.ctx.currentTime;
+  if (!A.ctx) return; A.on = false; A.userMuted = true; const t = A.ctx.currentTime;
   A.master.gain.cancelScheduledValues(t); A.master.gain.setTargetAtTime(0, t, 0.2);
   $('#bSound').setAttribute('aria-pressed', 'false');
+  if (unlockEl) setTimeout(() => { if (!A.on) unlockEl.pause(); }, 400);
 }
 /* ================= Real signals: NASA's Deep Space Network ================= */
 const DSN = { links: [], mode: 'connecting', next: 0 };
