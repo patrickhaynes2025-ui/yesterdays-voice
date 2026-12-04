@@ -1389,7 +1389,7 @@ function initAudio() {
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.knee.value = 10; comp.ratio.value = 3; comp.attack.value = 0.012; comp.release.value = 0.22;
   const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -2.5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.08;
   A.analyser = ctx.createAnalyser(); A.analyser.fftSize = 512;
-  chain(A.master, comp, lim, ctx.destination); lim.connect(A.analyser);
+  chain(A.master, comp, lim, g(0.78), ctx.destination);   /* overall level, a touch lower; the balance inside the mix is untouched */ lim.connect(A.analyser);
 
   // space: long hall + shimmer hall + ping-pong echo
   A.rev = ctx.createConvolver(); A.rev.buffer = makeIR(ctx, 5.5, 2.6, 0.5);
