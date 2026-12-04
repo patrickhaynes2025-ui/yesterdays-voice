@@ -1428,6 +1428,7 @@ function initAudio() {
   A.voice = g(0.5); A.voice.connect(A.master); const vs = g(0.8); A.voice.connect(vs); vs.connect(A.hallIn); A.voice.connect(A.revIn);
 
   initDrone();
+  initSinger();
   A.step = 0; A.next = ctx.currentTime + 0.12; A.chord = -1; A.padVoices = []; A.choirVoices = []; A.kickAt = -1;
   if (!A.timers) { A.timers = true; setInterval(scheduler, 25); setInterval(watchdog, 1500); setInterval(spinBuses, 150); }
 }
@@ -1457,7 +1458,7 @@ function watchdog() {
 function rebuildAudio() {
   const old = A.ctx; if (!old) return;
   try { old.close(); } catch (e) { }
-  A.ctx = null; A.buses = null; A.swish = null; A.bin = null; A.orbit = null;
+  A.ctx = null; A.sing = null; A.buses = null; A.swish = null; A.bin = null; A.orbit = null;
   initAudio(); if (!A.ctx) return;
   const pr = A.ctx.resume(); if (pr && pr.catch) pr.catch(() => { });
   if (A.on) A.master.gain.setTargetAtTime(0.9, A.ctx.currentTime, 0.4);
@@ -1491,6 +1492,7 @@ function playStep(s, t) {
     if (s % 2 === 0 || I > 0.3) synthSeq(tt, n, eG * acc, Math.sin(s * 0.39) * 0.9, 0.25 + 0.6 * I + 0.25 * Math.sin(s * 0.05)); }
   const pG = sm(0.12, 0.34, I);
   if (pG > 0.01 && s % 4 === 2) pulseBass(tt, ch.bass + 12, pG);
+  if (s % 32 === 0) singPhrase(ci, t, I);
   // voices bloom in at the top
   if (s % 32 === 0 && I > 0.42) choirChord(t, [ch.bass + 12, ...ch.pad.slice(1, 4), ch.pad[4] + 12], STEP * 32, 0.55 * sm(0.42, 0.8, I), 'u', 'a');
   // pad filter opens with energy
@@ -1624,6 +1626,51 @@ function choirNote(t, m, dur, v, vow = 'u', vow2 = 'a', pan = 0, singers = 3) {
 function choirChord(t, notes, dur, v, vow = 'u', vow2 = 'a') {
   if (!voices('choir', dur + 1.4, 2)) { if (!voices('choirThin', dur + 1.4, 2)) return; notes = notes.filter((_, i) => i % 2 === 0); v *= 1.15; }
   notes.forEach((m, i) => choirNote(t + i * 0.04, m, dur, v * 0.8, vow, vow2, ((i / Math.max(1, notes.length - 1)) - 0.5) * 1.2));
+}
+
+/* ---- the singer: one wordless voice, "ooh" opening to "ahh", that breathes between phrases and lifts as people move.
+   It is a single standing voice (two throats, left and right) that is only ever re-tuned, so it adds no new notes to the load. ---- */
+const SING = [   /* [step in the two bars, note, how open the vowel is 0 ooh .. 1 ahh]; last entry is the release step */
+  [[[2, 66, 0], [8, 69, .3], [14, 71, .7], [20, 69, .4]], 26], [[[2, 74, .2], [10, 73, .5], [16, 69, .3], [21, 66, 0]], 27],
+  [[[4, 71, .2], [10, 74, .6], [16, 78, 1]], 28], [[[2, 76, .8], [8, 73, .5], [14, 71, .3], [18, 69, 0]], 24],
+  [[[3, 69, .1], [9, 74, .5], [17, 73, .8], [22, 69, .3]], 27], [[[2, 66, 0], [8, 71, .4], [14, 74, .8]], 25],
+  [[[4, 74, .4], [10, 78, .9], [18, 76, 1], [23, 74, .6]], 29], [[[2, 73, .6], [10, 69, .3], [16, 64, 0]], 23]
+];
+function initSinger() {
+  const ctx = A.ctx, mg = ctx.createChannelMerger(2), FU = FORM.u.s, FA = FORM.a.s;
+  A.sing = { o: [], vib: [], bp: [], fg: [], env: g(0.0001), lvl: g(0.3) };
+  for (let c = 0; c < 2; c++) {
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(66); o.detune.value = c ? 6 : -6;
+    const lfo = ctx.createOscillator(), vg = g(0); lfo.frequency.value = c ? 5.3 : 4.8; lfo.connect(vg); vg.connect(o.detune); lfo.start();
+    const src = g(1); o.connect(src); o.start();
+    const br = ctx.createBufferSource(); br.buffer = A.noise; br.loop = true; const bg = g(0.11); br.connect(bg); bg.connect(src); br.start(0, c * 0.7);
+    const chG = g(1); FU.forEach(([f, a], i) => {
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = f < 1000 ? 6 : 11; bp.frequency.value = f;
+      const fg = g(a * (i ? 1.6 : 1)); src.connect(bp); bp.connect(fg); fg.connect(chG); A.sing.bp.push([bp, f, FA[i][0]]); A.sing.fg.push([fg, a * (i ? 1.6 : 1), FA[i][1] * (i ? 1.6 : 1)]);
+    });
+    chG.connect(mg, 0, c); A.sing.o.push(o); A.sing.vib.push(vg);
+  }
+  const soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 5200; soft.Q.value = 0.5;
+  chain(mg, soft, A.sing.env, A.sing.lvl);
+  A.sing.lvl.connect(g(0.5)).connect(A.master); A.sing.lvl.connect(g(0.95)).connect(A.hallIn); A.sing.lvl.connect(g(0.7)).connect(A.revIn); A.sing.lvl.connect(g(0.16)).connect(A.echoIn);
+}
+function singPhrase(ci, t, I) {
+  const sg = A.sing; if (!sg) return;
+  sg.n = (sg.n || 0) + 1;
+  /* when the room is still she sings every other phrase and leaves long breaths; as it wakes she answers herself */
+  if (I < 0.3 && ci % 2 === 1) return;
+  const [notes, end] = SING[ci + ((sg.n >> 2) % 2) * 4], lift = sm(0.1, 0.7, I), peak = 0.4 + 0.25 * lift, tEnd = t + end * STEP;
+  const e = sg.env.gain; e.cancelScheduledValues(t);
+  notes.forEach(([st, m, open], i) => {
+    const tn = t + st * STEP, op = Math.min(1, open * (0.7 + 0.5 * lift));
+    for (const o of sg.o) { if (i === 0) o.frequency.setValueAtTime(mtof(m), Math.max(t, tn - 0.02)); else o.frequency.setTargetAtTime(mtof(m), tn, 0.07); }
+    for (const [bp, fu, fa] of sg.bp) bp.frequency.setTargetAtTime(fu + (fa - fu) * op, tn, 0.22);
+    for (const [fg, au, aa] of sg.fg) fg.gain.setTargetAtTime(au + (aa - au) * op, tn, 0.22);
+    e.setTargetAtTime(peak * (0.72 + 0.28 * open), tn, i === 0 ? 0.32 : 0.25);
+    for (const vg of sg.vib) { vg.gain.setTargetAtTime(3, tn, 0.05); vg.gain.setTargetAtTime(13 + 6 * open, tn + 0.35, 0.4); }
+  });
+  e.setTargetAtTime(0.0001, tEnd, 0.55);
+  sg.lvl.gain.setTargetAtTime(0.42 + 0.58 * lift, t, 1.2);
 }
 
 /* ---- drone: a deep bed under everything that swells when you strike ---- */
