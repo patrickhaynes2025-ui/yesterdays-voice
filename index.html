@@ -1237,11 +1237,32 @@ function hrtf(x, y, z) {
   const n = A.ctx.createPanner(); n.panningModel = 'HRTF'; n.distanceModel = 'inverse'; n.refDistance = 1; n.rolloffFactor = 0.15; setPos(n, x, y, z); return n;
 }
 function spanner(p) { const n = A.ctx.createStereoPanner ? A.ctx.createStereoPanner() : null; if (n) n.pan.value = p; return n; }
+/* A fixed ring of positions around the head, shared by every note. However many notes play, the 3D processing
+   never grows, so a busy moment can never overload the sound. */
+const PAN_SLOTS = 7;
 function panner(p, h = 0) {
-  if (A.ctx.createPanner) { const a = Math.max(-1, Math.min(1, p)) * 1.35; return hrtf(Math.sin(a) * 1.6, h, -Math.cos(a) * 1.6); }
-  const n = A.ctx.createStereoPanner ? A.ctx.createStereoPanner() : null; if (n) n.pan.value = p; return n;
+  if (!A.ctx.createPanner) return spanner(p);
+  const q = Math.round((Math.max(-1, Math.min(1, isFinite(p) ? p : 0)) + 1) / 2 * (PAN_SLOTS - 1));
+  return { _pan: q + (h > 0.15 ? PAN_SLOTS : 0) };
 }
-function chain(...nodes) { const list = nodes.filter(Boolean); for (let i = 0; i < list.length - 1; i++) list[i].connect(list[i + 1]); return list[0]; }
+function panBus(dest, slot) {
+  if (!A.buses) A.buses = new Map();
+  let arr = A.buses.get(dest); if (!arr) { arr = []; A.buses.set(dest, arr); }
+  if (!arr[slot]) {
+    const a = ((slot % PAN_SLOTS) / (PAN_SLOTS - 1) * 2 - 1) * 1.35, n = hrtf(Math.sin(a) * 1.6, slot >= PAN_SLOTS ? 0.9 : 0, -Math.cos(a) * 1.6);
+    n.connect(dest); arr[slot] = n;
+  }
+  return arr[slot];
+}
+function chain(...nodes) {
+  const list = nodes.filter(Boolean);
+  for (let i = 0; i < list.length - 1; i++) {
+    if (list[i]._pan != null) continue;
+    if (list[i + 1]._pan != null) { if (list[i + 2]) list[i].connect(panBus(list[i + 2], list[i + 1]._pan)); }
+    else list[i].connect(list[i + 1]);
+  }
+  return list[0];
+}
 
 function initAudio() {
   if (A.ctx) return;
@@ -1292,12 +1313,38 @@ function initAudio() {
 
   initDrone();
   A.step = 0; A.next = ctx.currentTime + 0.12; A.chord = -1; A.padVoices = []; A.choirVoices = []; A.kickAt = -1;
-  setInterval(scheduler, 25);
+  if (!A.timers) { A.timers = true; setInterval(scheduler, 25); setInterval(watchdog, 1500); }
 }
 
 function scheduler() {
   const ctx = A.ctx; if (!ctx || ctx.state !== 'running') return;
-  while (A.next < ctx.currentTime + 0.14) { playStep(A.step, A.next); A.step++; A.next += STEP; }
+  /* if the browser paused our timer (another tab, a screen share, a busy moment), skip what was missed: never play it all at once */
+  if (A.next < ctx.currentTime - 0.05) { const missed = Math.ceil((ctx.currentTime + 0.06 - A.next) / STEP); A.step += missed; A.next += missed * STEP; }
+  let n = 0;
+  while (A.next < ctx.currentTime + 0.14 && n++ < 4) {
+    try { playStep(A.step, A.next); } catch (e) { console.warn('step', e); }
+    A.step++; A.next += STEP;
+  }
+}
+/* safety net: if the sound engine ever stalls or goes bad, bring it back within a couple of seconds */
+let wdBad = 0, wdBuf = null;
+function watchdog() {
+  const ctx = A.ctx; if (!ctx || !A.on || document.hidden) return;
+  if (ctx.state === 'closed') { rebuildAudio(); return; }
+  if (ctx.state !== 'running') { const pr = ctx.resume(); if (pr && pr.catch) pr.catch(() => { }); return; }
+  if (!wdBuf) wdBuf = new Float32Array(A.analyser.fftSize);
+  A.analyser.getFloatTimeDomainData(wdBuf);
+  let nan = false, pk = 0; for (let i = 0; i < wdBuf.length; i += 4) { const x = wdBuf[i]; if (!isFinite(x)) { nan = true; break; } if (Math.abs(x) > pk) pk = Math.abs(x); }
+  wdBad = (nan || (pk < 1e-5 && !A.ducked0)) ? wdBad + 1 : 0;
+  if (nan || wdBad >= 4) { wdBad = 0; rebuildAudio(); }
+}
+function rebuildAudio() {
+  const old = A.ctx; if (!old) return;
+  try { old.close(); } catch (e) { }
+  A.ctx = null; A.buses = null; A.swish = null; A.bin = null; A.orbit = null;
+  initAudio(); if (!A.ctx) return;
+  const pr = A.ctx.resume(); if (pr && pr.catch) pr.catch(() => { });
+  if (A.on) A.master.gain.setTargetAtTime(0.9, A.ctx.currentTime, 0.4);
 }
 
 function playStep(s, t) {
