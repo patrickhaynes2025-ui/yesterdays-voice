@@ -96,6 +96,17 @@ body.nofs #bFull{display:none}
 }
 @media (min-width:641px) and (max-width:1180px){ .top h1{white-space:nowrap;font-size:1rem} .btns{gap:4px} .btn{padding:5px 10px;font-size:.74rem} .seg .btn{padding:4px 9px} }
 @media (max-width:480px){.top h1{display:none}.top{justify-content:center}.btns{flex-wrap:wrap;justify-content:center;row-gap:6px;gap:3px}.btn{padding:5px 8px;font-size:.7rem}.seg .btn{padding:4px 7px}}
+/* the live sky: a quiet museum label beside each spacecraft's star */
+#bcns{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+body:not(.space) #bcns{display:none}
+.bcn{position:absolute;left:0;top:0;margin:0;padding:0 0 0 16px;white-space:nowrap;font-family:var(--mono);color:#fff;opacity:0;transition:opacity 1.2s ease;text-shadow:0 1px 10px rgba(0,0,0,.9);will-change:transform}
+.bcn::before{content:"";position:absolute;left:6px;top:-2px;width:1px;height:calc(100% + 4px);background:rgba(255,255,255,.35)}
+.bcn.on{opacity:.72}
+.bcn.tx{opacity:1}
+.bcn b{display:block;font-weight:500;font-size:clamp(.6rem,.82vw,.86rem);letter-spacing:.2em;text-transform:uppercase;margin-top:-.5em}
+.bcn span{display:block;font-size:clamp(.52rem,.66vw,.7rem);letter-spacing:.06em;opacity:.75;margin-top:2px}
+body.touring .bcn.on{opacity:.4}
+@media (max-width:640px){.bcn span{display:none}}
 /* a spacecraft's name riding beside its incoming signal in Space */
 #sigTag{position:absolute;margin:0;transform:translate(18px,-50%);pointer-events:none;white-space:nowrap;font-family:var(--mono);color:#fff;opacity:0;transition:opacity .6s ease;text-shadow:0 1px 12px rgba(0,0,0,.8)}
 #sigTag.on{opacity:1}
@@ -141,6 +152,7 @@ body.touring #title,body.touring #tap{opacity:0!important}
   <p id="title">Move through it<small id="titleSmall">you are the instrument</small></p>
   <p id="tap" class="ui"><span class="dot"></span>Tap anywhere for sound</p>
   <p id="cap" aria-live="polite"></p>
+  <div id="bcns" aria-hidden="true"></div>
   <p id="sigTag" aria-hidden="true"></p>
   <p id="data" class="ui" aria-live="polite"><b id="sigWord">Gold</b> pouring in is a real radio signal from a spacecraft, caught by NASA's Deep Space Network.<span class="mode" id="mode">Connecting…</span></p>
 </div>
@@ -350,7 +362,7 @@ void main(){ vec2 p=vUv-point; p.x*=aspect; float a=exp(-dot(p,p)/radius)*amount
 void main(){ vec2 p=vec2(vUv.x*aspect,vUv.y)*2.4;
   vec2 w=vec2(sin(p.y*1.7+t*0.31)+sin(p.y*3.1-t*0.23+p.x*0.7), cos(p.x*1.9-t*0.27)+cos(p.x*2.7+t*0.19-p.y*0.8));
   vec4 d=texture2D(uDye,vUv);
-  vec2 v=texture2D(uVelocity,vUv).xy+w*amp+vec2(0.0,(d.r*1.0+d.g*0.12)*buoy);
+  vec2 v=texture2D(uVelocity,vUv).xy+w*amp+vec2(0.0,(d.r*1.0+min(d.g,1.5)*0.3)*buoy);
   if(camOn>0.5){ /* a moving body pushes the medium away from its edges */
     float e=0.014; float mv=camAt(vUv).g;
     vec2 ch=vec2(1.0-camMotion,camMotion);
@@ -375,9 +387,10 @@ vec4 base(vec2 uv){
 void main(){ vec2 c=vUv-dt*texture2D(uVelocity,vUv).xy*simTexel; vec4 s=texture2D(uSource,c);
   vec4 cm=camAt(vUv);
   if(smoke>0.5){
+    { vec2 ox=vR-vUv, oy=vT-vUv; float av=(texture2D(uSource,c+ox*1.5).g+texture2D(uSource,c-ox*1.5).g+texture2D(uSource,c+oy*1.5).g+texture2D(uSource,c-oy*1.5).g)*0.25; s.g=mix(s.g,av,0.6); vec4 hv=(texture2D(uSource,c+ox*2.0)+texture2D(uSource,c-ox*2.0)+texture2D(uSource,c+oy*2.0)+texture2D(uSource,c-oy*2.0))*0.25; s.r=mix(s.r,hv.r,0.8); s.b=mix(s.b,hv.b,0.8); }   /* smoke spreads and softens as it drifts */
     if(camMotion>0.5){ s.g+=cm.g*1.6*dt; s.r+=cm.g*cm.g*dt*3.2; s.b+=cm.g*dt*0.6; }
     else { s.g+=(cm.r*0.7+cm.g*1.4)*dt*camOn; s.r+=cm.g*cm.r*dt*2.4*camOn; }
-    gl_FragColor=vec4(s.r*exp(-dt*1.15), s.g*exp(-dt*(0.36+s.g*0.1)), s.b*exp(-dt*0.8), 1.0); return; }
+    gl_FragColor=vec4(s.r*exp(-dt*2.4), s.g*exp(-dt*(0.3+s.g*0.12)), s.b*exp(-dt*1.5), 1.0); return; }
   s.b*=exp(-dt*0.55);
   vec4 b=base(vUv);
   if(camOn>0.5){ float m=cm.r; b.g = ocean>0.5 ? m*1.6 : mix(b.g*0.35, 1.2, m); if(ocean<0.5) b.r=mix(b.r, 0.7+0.08*sin(time*0.2), smoothstep(0.3,0.8,m)*0.85); }   /* the form rises into the visitor's shape */
@@ -405,6 +418,7 @@ void main(){ float L=texture2D(uPressure,vL).x, R=texture2D(uPressure,vR).x, T=t
      lit by shock waves from each tap and by the incoming NASA signal travelling toward us */
   space: H + `uniform sampler2D uNoise, uVel; uniform vec2 look; uniform float camZ, time, aspect, energy, warp;
 uniform vec4 bP[4]; uniform vec4 bC[4]; uniform vec4 sigP; uniform vec3 sigC, sigD; uniform vec2 texelSize;
+uniform sampler2D uDye; uniform vec4 hand; uniform vec3 handC; uniform float hueK, pulse;
 float n3(vec3 x){ vec3 p=floor(x), f=fract(x); f=f*f*(3.0-2.0*f); vec2 uv=(p.xy+vec2(37.0,17.0)*p.z)+f.xy; vec2 rg=texture2D(uNoise,(uv+0.5)/256.0).yx; return mix(rg.x,rg.y,f.z); }
 const mat3 RM=mat3(0.00,0.80,0.60,-0.80,0.36,-0.48,-0.60,-0.48,0.64);
 float fbm3(vec3 p){ float a=0.5,s=0.0; for(int i=0;i<3;i++){ s+=a*n3(p); p=RM*p*2.03; a*=0.5; } return s/0.875; }
@@ -433,7 +447,8 @@ void main(){
   float rl=sin(camZ*0.021)*0.14-look.x*0.12;
   vec3 rt=normalize(cross(vec3(sin(rl),cos(rl),0.0),fw)); vec3 up=cross(fw,rt);
   vec3 rd=normalize(fw*1.2+rt*sc.x+up*sc.y);
-  vec2 vel=texture2D(uVel,vUv).xy;
+  vec2 fuv=0.5+(vUv-0.5)*0.88; vec2 vel=texture2D(uVel,fuv).xy; vec4 dye=texture2D(uDye,fuv);
+  vec3 inkC=neb(dye.r*1.15+hueK+0.05);
   /* a young star cluster far ahead lights the clouds from within */
   vec3 kPos=camPath(camZ+58.0)+vec3(6.0,3.4,0.0); vec3 kCol=vec3(1.0,0.84,0.66);
   vec3 col=vec3(0.0); float T=1.0;
@@ -442,54 +457,41 @@ void main(){
   for(int i=0;i<${PHONE ? 28 : 44};i++){
     float zi=z0+float(i)*DZ; float t=(zi-ro.z)/max(rd.z,0.25);
     vec3 p=ro+rd*t;
-    p.xy-=vel*0.003*exp(-t*0.22);                                   /* your movement stirs the gas nearest you */
+    p.xy-=vel*0.0055*exp(-t*0.2);                                   /* your movement stirs the gas nearest you */
     vec3 q=p*0.17, w=warpAt(q);
     float d=dens(p,w);
-    float wgt=i==0 ? (zi-ro.z)/DZ : 1.0;                             /* the nearest slice fades in, so nothing pops */
+    float wgt=(i==0 ? (zi-ro.z)/DZ : 1.0)*(0.3+0.7*smoothstep(1.5,10.0,t));   /* gas close to us stays thin, so we always see deep into the scene */                             /* the nearest slice fades in, so nothing pops */
     d*=wgt*smoothstep(${PHONE ? '34.0' : '37.0'},${PHONE ? '20.0' : '22.0'},t);
-    if(d<0.002) continue;
-    float hue=w.x*1.5-w.y*0.7+w.z*0.4+q.z*0.03; vec3 tint=neb(hue);
+    /* what you draw with your hand becomes glowing gas, hanging in the space just ahead */
+    float ink=0.0; vec3 inkCs=inkC;
+    if(t>2.2&&t<13.0){ vec2 du=0.5+(fuv-0.5)*(1.0+(t-7.5)*0.012); vec4 dq=(texture2D(uDye,du)*2.0+texture2D(uDye,du+vec2(0.007,0.004))+texture2D(uDye,du-vec2(0.007,0.004))+texture2D(uDye,du+vec2(-0.004,0.008))+texture2D(uDye,du-vec2(-0.004,0.008)))/6.0;                 /* each layer sits a little deeper, so the trail has volume */
+      if(dq.g>0.02){ float wI=smoothstep(2.2,4.5,t)*smoothstep(13.0,7.5,t); float nz=n3(p*0.8+vec3(0.0,0.0,time*0.15)), nz2=n3(p*2.1);
+        ink=pow(clamp(dq.g*0.8,0.0,1.0),1.6)*wI*(0.3+0.7*smoothstep(0.1,0.9,nz*0.7+nz2*0.3)); inkCs=neb(dq.r*1.15+hueK+0.05+nz*0.12); } }
+    if(d+ink<0.002) continue;
+    float hue=w.x*1.5-w.y*0.7+w.z*0.4+q.z*0.07+hueK; vec3 tint=neb(hue);
     vec3 lv=kPos-p; float ldist=length(lv); vec3 ld=lv/ldist;
     /* light reaching this bit of gas: shadowed by the cloud between it and the cluster */
     float sh=exp(-densL(p+ld*1.2,w)*2.6${PHONE ? '' : '-densL(p+ld*3.0,w)*1.8'});
     float mu=dot(rd,ld), g=0.55, hg=(1.0-g*g)/pow(1.0+g*g-2.0*g*mu,1.5);   /* gas glows brightest where we look toward the light: silver linings */
     vec3 lit=kCol*mix(vec3(1.0),tint,0.6)*sh*(0.22+0.45*hg)*(1.4/(1.0+ldist*ldist*0.0006));
     float dust=smoothstep(0.55,0.8,fbm3(p*0.31+vec3(5.2,1.3,0.0)));    /* dark dust lanes give the clouds depth */
-    vec3 em=tint*(0.14+0.55*(1.0-d))*(0.5+0.65*n3(p*0.9)+0.45*n3(p*2.4))*(0.75+energy*0.35);   /* thin ionised edges glow */
+    vec3 em=tint*(0.14+0.55*(1.0-d))*(0.5+0.65*n3(p*0.9)+0.45*n3(p*2.4))*(0.75+energy*0.45+pulse*0.3);   /* thin ionised edges glow */
     vec3 L=vec3(0.0);
     for(int k=0;k<4;k++){ vec4 b=bP[k]; float age=time-b.w; if(age<0.0||age>5.0) continue;
       float dist=length(p-b.xyz), r=age*6.0;
       L+=bC[k].rgb*(exp(-pow((dist-r)*0.7,2.0))*0.95*(1.0-age/5.0)+exp(-dist*dist*0.5)*0.35*exp(-age*1.6)); }
-    if(sigP.w>0.0){ float dist=length(p-sigP.xyz); L+=sigC*sigP.w*1.3/(1.0+dist*dist*0.9); }
+    if(sigP.w>0.0){ float dist=length(p-sigP.xyz); L+=sigC*sigP.w*1.6/(1.0+dist*dist*0.8); }
+    if(hand.w>0.0){ float dist=length(p-hand.xyz); L+=handC*hand.w*2.4/(1.0+dist*dist*0.55); }   /* your hand is a light inside the cloud */
     col+=T*d*0.3*((lit+em)*(1.0-0.8*dust)+L*(0.35+0.9*tint));
-    T*=exp(-d*(0.6+dust*1.7));
+    col+=T*ink*0.085*(inkCs*(1.0+pulse*0.5)+L*0.35);
+    T*=exp(-d*(0.6+dust*1.7)-ink*0.03);
     if(T<0.02) break;
   }
   /* the cluster itself, glimpsed through the gaps */
   { vec3 v=kPos-ro; float vz=dot(v,fw);
     if(vz>0.0){ vec2 ks=vec2(dot(v,rt),dot(v,up))*1.2/vz, dd=sc-ks; float a2=dot(dd,dd);
       float pul=0.9+0.1*sin(time*0.7);
-      col+=kCol*pul*(T*(exp(-a2*12000.0)*4.0+spikes(dd,0.07,0.0010)*0.7) + (0.3+0.7*T)*(0.02/(1.0+a2*900.0)+0.008/(1.0+a2*60.0))); } }
-  /* stars at depth: they drift past as we fly; the brightest wear telescope spikes */
-  vec3 st=vec3(0.0);
-  const float SL=3.2; float s0=(floor(ro.z/SL)+1.0)*SL;
-  for(int k=0;k<11;k++){
-    float zk=s0+float(k)*SL, t=(zk-ro.z)/max(rd.z,0.25);
-    vec2 q=(ro+rd*t).xy*0.8+vec2(zk*0.37,zk*0.71);
-    vec2 cell=floor(q), f=fract(q)-0.5; float h=hash(cell+zk*1.3);
-    if(h<0.8) continue;
-    vec2 o=(vec2(hash(cell+3.1+zk),hash(cell+7.7+zk))-0.5)*0.5; vec2 dv=(f-o)/0.8;
-    vec2 rad=normalize((ro+rd*t).xy-ro.xy+1e-4); float str=1.0;   /* at speed, near stars streak past */
-    float r=length(vec2(dot(dv,rad)/str, dot(dv,vec2(-rad.y,rad.x))));
-    float hb=fract(h*13.7), pxa=texelSize.y/1.2;
-    float s=t*pxa*(0.75+1.4*hb*hb*hb)+0.005;
-    float fadeIn=smoothstep(SL*11.0,SL*7.0,t), fadeOut=smoothstep(0.6,3.2,t);
-    vec3 sc2=mix(vec3(0.72,0.82,1.0),vec3(1.0,0.84,0.66),hash(cell+1.9));
-    float br=(0.35+1.6*hb*hb)*fadeIn*fadeOut;
-    st+=sc2*br*exp(-r*r/(s*s));
-    if(hb>0.985&&t<SL*6.0) st+=sc2*br*0.32*spikes(dv,s*5.0,s*0.16);      /* only the rare brightest stars wear spikes */
-  }
-  col+=st*(0.35+0.65*T);
+      col+=kCol*pul*(T*exp(-a2*5000.0)*1.6 + (0.3+0.7*T)*(0.03/(1.0+a2*500.0)+0.012/(1.0+a2*40.0))); } }
   /* the incoming NASA signal: a bright star with a light trail racing toward us */
   if(sigP.w>0.0){ vec3 v=sigP.xyz-ro; float vz=dot(v,fw);
     if(vz>0.0){ vec2 ss=vec2(dot(v,rt),dot(v,up))*1.2/vz, dd=sc-ss; float a2=dot(dd,dd);
@@ -503,7 +505,7 @@ void main(){
   col=(col*(2.51*col+0.03))/(col*(2.43*col+0.59)+0.14);              /* filmic: deep blacks, soft highlights */
   float lu=dot(col,vec3(0.3,0.55,0.15)); col=clamp(mix(vec3(lu),col,1.18),0.0,1.0);
   col*=1.0-0.28*pow(length(sc*vec2(0.85,1.0)),2.2);
-  gl_FragColor=vec4(col,1.0); }`,
+  gl_FragColor=vec4(col,T); }`,
   /* Ocean ripples: a real wave equation on the sea plane. r = height now, g = height a step ago, b = glow left by passing waves */
   ripStep: H + `uniform sampler2D uSrc; uniform float damp;
 void main(){ vec4 c=texture2D(uSrc,vUv), l=texture2D(uSrc,vL), r=texture2D(uSrc,vR), t=texture2D(uSrc,vT), b=texture2D(uSrc,vB);
@@ -516,7 +518,22 @@ void main(){ vec4 c=texture2D(uSrc,vUv); vec2 d=(vUv-point)*cells; float k=exp(-
   gl_FragColor=vec4(c.r+amount*k, c.g+amount*k*0.6, c.b+glow*k, 1.0); }`,
   heightOut: H + `uniform sampler2D uDye; void main(){ vec4 d=texture2D(uDye,vUv); gl_FragColor=vec4(d.g,d.g,d.g,1.0); }`,
   /* the 3D pass: ray-march the height field from a tilted, swaying camera */
-  shade: H + PALETTE + `uniform sampler2D uDye, uHgt, uVel, uRip; uniform vec2 hTexel, tilt, ripTx; uniform vec3 ripM; uniform float depth, aspect, energy, pulse, time, ocean;
+  shade: H + NOISE + PALETTE + `uniform sampler2D uDye, uHgt, uVel, uRip; uniform vec2 hTexel, tilt, ripTx; uniform vec3 ripM; uniform float depth, aspect, energy, pulse, time, ocean, aur;
+const float HZ=0.71;                                  /* where the sea meets the sky */
+/* aurora: soft curtains with fine vertical rays, green at the foot rising through teal to violet. x across, el 0 at the horizon to 1 overhead */
+vec3 aurora(float x, float el){
+  vec3 c=vec3(0.0); float t=time*0.045;
+  for(int i=0;i<3;i++){ float fi=float(i);
+    float y0=0.1+0.13*fi+0.11*sin(x*(1.7+fi*0.6)+t*(2.2+fi)+fi*2.3)+0.06*sin(x*4.1-t*4.0+fi*1.7);   /* the foot of the curtain folds like cloth */
+    float b=el-y0; float body=b>0.0 ? exp(-b*(2.3-fi*0.3)) : exp(b*30.0);
+    float fold=x*(1.0+0.25*sin(x*2.0+t*3.0+fi));
+    float rays=noise(vec2(fold*(8.0+fi*3.0)+t*5.0, fi*9.0+t*2.0))*0.65+noise(vec2(fold*(21.0+fi*6.0)-t*8.0, fi*3.0))*0.35;
+    rays=0.5+0.5*smoothstep(0.15,0.9,rays);                                   /* fine vertical rays */
+    float drift=smoothstep(0.3,0.72,noise(vec2(x*0.85-t*2.2+fi*5.0, t*1.3+fi)));  /* it comes and goes along the sky */
+    vec3 col=mix(vec3(0.16,1.0,0.52),vec3(0.10,0.66,0.95),smoothstep(0.0,0.3,b)); col=mix(col,vec3(0.62,0.28,0.98),smoothstep(0.22,0.7,b));
+    c+=col*body*rays*(0.12+0.88*drift)*(0.62-fi*0.12); }
+  return c*aur*smoothstep(0.0,0.07,el);
+}
 vec2 ripUV(vec2 p){ float fy=1.0/(1.22-p.y*0.92); vec2 P=vec2((p.x-0.5)*aspect*fy*0.9, fy*1.6); return vec2((P.x+ripM.x)/(2.0*ripM.x),(P.y-ripM.y)/ripM.z); }
 /* open sea: many wind waves from scattered directions, each a sharp-crested trochoid (exp(sin)),
    with each wave dragging the next so no two crests repeat: no lines, no lattice */
@@ -548,8 +565,24 @@ float sea(vec2 p){
 float seaFine(vec2 p){ return waves(seaP(p),22); }
 float Hs(vec2 p){ float b=texture2D(uHgt,p).r; return ocean>0.5 ? sea(p) : b; }
 void main(){
-  vec2 uv=0.5+(vUv-0.5)*0.88;                        /* frame inside the fluid so rays never leave it */
-  vec2 persp=(vUv-0.5)*0.55;
+  vec2 sv=vUv;
+  if(ocean>0.5){
+    sv.y=vUv.y/HZ;
+    if(vUv.y>HZ){ /* the night sky above the horizon: a low moon, stars, and the aurora that every arriving signal sets alight */
+      float el=(vUv.y-HZ)/(1.0-HZ), x=(vUv.x-0.5)*aspect;
+      vec3 c=mix(vec3(0.07,0.14,0.25),vec3(0.004,0.012,0.04),pow(el,0.55));
+      c+=vec3(0.10,0.20,0.30)*exp(-el*9.0);                                  /* haze glowing along the horizon */
+      vec2 q=vec2(x,el*(1.0-HZ))*190.0, cell=floor(q), f=fract(q)-0.5; float hs=hash(cell);
+      if(hs>0.9){ vec2 o=(vec2(hash(cell+3.1),hash(cell+7.7))-0.5)*0.6; float m=pow(hash(cell+11.3),6.0);
+        c+=mix(vec3(1.0,0.86,0.7),vec3(0.75,0.85,1.0),hash(cell+1.9))*(0.2+2.2*m)*exp(-dot(f-o,f-o)/(0.02+0.05*m))*smoothstep(0.02,0.35,el)*(0.85+0.15*sin(time*(1.0+hs*2.0)+hs*40.0)); }
+      vec2 md=vec2(x+0.05,(el-0.4)*(1.0-HZ)); float mr=length(md);
+      c+=vec3(1.0,0.97,0.9)*(smoothstep(0.027,0.0245,mr)*(1.0-0.22*fbm(md*70.0+3.0)-0.25*smoothstep(0.012,0.027,mr))+0.06/(1.0+mr*mr*1400.0)+0.04/(1.0+mr*mr*70.0));
+      c+=aurora(x,el);
+      c=(1.0-exp(-c*1.5))/0.94;
+      gl_FragColor=vec4(c,1.0); return; }
+  }
+  vec2 uv=0.5+(sv-0.5)*0.88;                        /* frame inside the fluid so rays never leave it */
+  vec2 persp=(sv-0.5)*0.55;
   vec2 d=(tilt+persp)*depth; d.x/=aspect;            /* uv travelled per unit of height descended */
   vec2 p0=uv-d*0.55;
   float h=1.05, dh=1.05/float(${CFG.STEPS});
@@ -563,7 +596,7 @@ void main(){
   vec2 e=hTexel*1.5;
   float hx=Hs(p+vec2(e.x,0.0))-Hs(p-vec2(e.x,0.0)), hy=Hs(p+vec2(0.0,e.y))-Hs(p-vec2(0.0,e.y));
   if(ocean>0.5){ /* surface normal from the full wave spectrum: the fine chop that makes water read as water */
-    vec2 eo=hTexel*0.9; float fade=1.0-smoothstep(0.3,0.95,vUv.y)*0.72;   /* far chop melts into a smooth sheen instead of glittering noise */
+    vec2 eo=hTexel*0.9; float fade=1.0-smoothstep(0.3,0.95,sv.y)*0.72;   /* far chop melts into a smooth sheen instead of glittering noise */
     float relief=clamp(1.45*(1.22-p.y*0.92),0.25,1.0);
     float amp=0.6*relief*fade*(1.0+smoothstep(0.0,1.2,texture2D(uHgt,p).r)*0.5);             /* where you stir, the sea gets choppier */
     hx=(seaFine(p+vec2(eo.x,0.0))-seaFine(p-vec2(eo.x,0.0)))*amp*(e.x/eo.x);
@@ -593,14 +626,15 @@ void main(){
   float ao=clamp(0.62+(h-ring)*3.2+h*0.3,0.32,1.12);
   if(ocean>0.5){
     /* moonlit sea: deep water below, light scattering up through the thin crests, the sky mirrored by Fresnel */
-    float far=smoothstep(0.0,1.0,vUv.y);
-    vec3 Vw=normalize(vec3((vUv.x-0.5)*0.35,-mix(1.1,5.5,far*far),1.0));    /* we look further across the water toward the top */
+    float far=smoothstep(0.0,1.0,sv.y);
+    vec3 Vw=normalize(vec3((sv.x-0.5)*0.35,-mix(1.1,5.5,far*far),1.0));    /* we look further across the water toward the top */
     vec3 Lm=normalize(vec3(-0.12,3.2,1.0));                                   /* a low moon beyond the swell */
     float fr=0.02+0.98*pow(1.0-clamp(dot(n,Vw),0.0,1.0),5.0);
     vec3 rr=reflect(-Vw,n);
     float el=clamp(rr.z,0.0,1.0);
     vec3 sky=mix(vec3(0.24,0.42,0.66),vec3(0.03,0.08,0.19),pow(el,0.6));   /* bright haze at the horizon, ink overhead */
     sky+=vec3(0.75,0.86,1.0)*pow(max(dot(rr,Lm),0.0),9.0)*0.5;
+    vec3 aurR=aurora((sv.x-0.5)*aspect+rr.x*0.9, clamp(el*1.15+0.04,0.0,1.0)); sky+=aurR*0.85;          /* the aurora lies mirrored on the water */
     float crestH=smoothstep(0.35,0.95,h);
     vec3 deepC=vec3(0.002,0.016,0.045);
     vec3 sss=vec3(0.05,0.30,0.50)*pow(crestH,1.4)*(0.45+0.55*clamp(dot(Vw.xy,-Lm.xy)*0.5+0.6,0.0,1.0));
@@ -620,7 +654,7 @@ void main(){
       float fm=churnW*smoothstep(0.32,0.62,lace+churnW*0.25);
       w=mix(w,vec3(0.56,0.64,0.72)*(0.55+0.6*wrap),clamp(fm*0.7,0.0,0.7)); }
     /* the sea fades into haze at the horizon */
-    w=mix(w,vec3(0.05,0.10,0.19),smoothstep(0.62,0.98,vUv.y)*0.85);
+    w=mix(w,vec3(0.07,0.14,0.25)+vec3(0.10,0.20,0.30)*0.6+aurora((sv.x-0.5)*aspect,0.05)*0.35,smoothstep(0.7,1.0,sv.y)*0.8);
     w*=1.0+energy*0.12;
     w=(1.0-exp(-w*1.5))/0.94;   /* soft shoulder: whites glow, never blow out */
     gl_FragColor=vec4(w,1.0); return;
@@ -682,27 +716,27 @@ vec3 flame(vec2 uv, vec2 o, vec2 ov, float R, float fire){
 void main(){
   vec2 uv=0.5+(vUv-0.5)*0.88;
   vec4 d=texture2D(uDye,uv);
-  float rho=d.g, rb=B(uv);
-  float a=1.0-exp(-rho*2.6);
+  float rb=B(uv), rho=mix(d.g,rb,0.6);                           /* real smoke has soft edges: no hard outlines */
+  float a=1.0-exp(-rho*2.3);
   /* two scales of relief: the big billow and the fine curl riding on it */
   vec2 eb=bTexel*3.0, ef=hTexel*1.5;
   vec2 gb=vec2(B(uv+vec2(eb.x,0.0))-B(uv-vec2(eb.x,0.0)), B(uv+vec2(0.0,eb.y))-B(uv-vec2(0.0,eb.y)));
   vec2 gf=vec2(D(uv+vec2(ef.x,0.0))-D(uv-vec2(ef.x,0.0)), D(uv+vec2(0.0,ef.y))-D(uv-vec2(0.0,ef.y)));
-  vec3 n=normalize(vec3(-(gb*7.0+gf*1.6),1.0));
+  vec3 n=normalize(vec3(-(gb*3.2+gf*0.35),1.0));                 /* gentle volume, not an embossed surface */
   /* key light from high left, shadowed through the smoke itself */
   vec2 Ld=normalize(vec2(-0.45,0.9)); float T=0.0;
   for(int i=1;i<=10;i++){ T+=B(uv+vec2(Ld.x/aspect,Ld.y)*float(i)*0.013); }
-  float shadow=exp(-T*0.6);
+  float shadow=exp(-T*0.75);
   vec3 L=normalize(vec3(Ld,0.6));
   float wrap=clamp((dot(n,L)+0.4)/1.4,0.0,1.0), lam=max(dot(n,L),0.0);
   vec3 alb=vec3(0.80,0.82,0.86);
   float veil=smoothstep(0.04,0.35,a)*(1.0-smoothstep(0.45,0.95,a));
-  vec3 col=alb*(0.025+0.6*wrap*wrap*shadow+0.35*pow(lam,3.0)*shadow)*a;
+  vec3 col=alb*(0.07+1.55*wrap*shadow+0.12*pow(lam,3.0)*shadow)*a;
   col+=vec3(0.72,0.80,0.95)*veil*shadow*0.16;                    /* thin veils catch a silver light */
   col*=0.8+0.4*smoothstep(0.0,1.2,rb);                           /* deep cores read heavier */
   col+=fireLight(uv,orb,orbFire,n,a)+fireLight(uv,orb2,orbFire2,n,a);
-  col+=fireRamp(d.r)*smoothstep(0.2,0.85,d.r)*1.7;
-  col+=vec3(1.0,0.62,0.28)*smoothstep(0.15,1.3,d.b)*0.9*(0.4+0.6*a);
+  col+=fireRamp(d.r)*smoothstep(0.3,1.3,d.r)*1.25;
+  col+=vec3(1.0,0.62,0.28)*smoothstep(0.2,1.6,d.b)*0.55*(0.4+0.6*a);
   col+=vec3(0.010,0.009,0.011)*(1.0-vUv.y*0.6);
   /* the fireballs: living flames that stream back along the way you move */
   col+=flame(uv,orb,orbV,orbR,orbFire)+flame(uv,orb2,orbV2,orbR2,orbFire2);
@@ -716,9 +750,36 @@ void main(){
     col+=vec3(1.0,0.5,0.18)*cm.g*cm.r*a*0.6; }
   gl_FragColor=vec4(col,1.0);
 }`,
-  final: H + `uniform sampler2D uScene, uB1, uB2; uniform float b1, b2, flash, aspect; uniform vec3 flashCol;
+  final: H + `uniform vec2 texelSize; uniform sampler2D uScene, uB1, uB2; uniform float b1, b2, flash, aspect, spaceOn, time; uniform vec3 flashCol, cF, cR, cU; uniform vec4 bcn[6]; uniform vec3 bcnC[6];
+float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+/* real skies: countless faint pinpoints, a few bright ones, colours from blue-white to amber */
+vec3 starLayer(vec2 a, float scale, float seed, float px, float gain){
+  vec2 q=a*scale, cell=floor(q), f=fract(q)-0.5; float h=h21(cell+seed);
+  if(h<0.6) return vec3(0.0);
+  vec2 o=(vec2(h21(cell+seed+3.1),h21(cell+seed+7.7))-0.5)*0.72; float r=length(f-o)/scale;
+  float m=pow(h21(cell+seed+11.3),7.0);                          /* most stars are faint, a rare few are bright */
+  float rc=px*(0.8+1.5*m); float tw=0.88+0.12*sin(time*(0.6+h*1.7)+h*90.0);
+  float I=(0.07+2.4*m)*exp(-r*r/(rc*rc))+m*m*0.55/(1.0+pow(r/(px*2.6),2.0))*smoothstep(0.012,0.0,r);
+  float tK=h21(cell+seed+1.9); vec3 tc=tK<0.5?mix(vec3(1.0,0.66,0.42),vec3(1.0,0.95,0.88),tK*2.0):mix(vec3(1.0,0.95,0.88),vec3(0.66,0.78,1.0),tK*2.0-1.0);
+  return tc*I*gain*tw; }
+float spikes(vec2 d, float len, float wid){
+  float s=0.0;
+  for(int i=0;i<3;i++){ float an=float(i)*1.0472+1.5708; vec2 ax=vec2(cos(an),sin(an));
+    float al=abs(dot(d,ax)), pe=abs(dot(d,vec2(-ax.y,ax.x))); s+=exp(-pe/wid)*exp(-al/len); }
+  return s; }
 void main(){
-  vec3 c=texture2D(uScene,vUv).rgb+texture2D(uB1,vUv).rgb*b1+texture2D(uB2,vUv).rgb*b2;
+  vec4 sc4=texture2D(uScene,vUv);
+  vec3 c=sc4.rgb+texture2D(uB1,vUv).rgb*b1+texture2D(uB2,vUv).rgb*b2;
+  if(spaceOn>0.5){
+    vec2 sc=(vUv-0.5)*vec2(aspect,1.0); float T=sc4.a, px=texelSize.y/1.2;
+    vec3 d=normalize(cF*1.2+cR*sc.x+cU*sc.y); vec2 a=vec2(atan(d.x,d.z),asin(clamp(d.y,-1.0,1.0)));
+    vec3 st=starLayer(a,230.0,0.0,px,0.6)+starLayer(a,95.0,17.0,px,0.85)+starLayer(a,34.0,41.0,px,1.3);
+    float lum=dot(sc4.rgb,vec3(0.3,0.55,0.15)); c+=st*(0.03+0.97*T*T)*(1.0-0.75*smoothstep(0.1,0.7,lum));                                         /* gas hides the stars behind it: that is the depth */
+    /* each spiked star is a real spacecraft NASA is listening to right now */
+    for(int i=0;i<6;i++){ vec4 b=bcn[i]; if(b.z<=0.0) continue; vec2 dd=sc-b.xy; float a2=dot(dd,dd);
+      float len=0.014+0.03*b.z, core=exp(-a2/(px*px*(2.0+5.0*b.z)));
+      c+=bcnC[i]*(0.3+0.7*T)*(core*(0.9+1.3*b.z)+spikes(dd,len,px*0.75)*(0.35+0.5*b.z)+(0.012+0.03*b.w)/(1.0+a2*(2600.0-1800.0*b.w))*b.z); }
+  }
   c+=flash*flashCol*0.25;
   vec3 o=0.84+0.16*(1.0-exp(-(c-0.84)*6.0)); c=mix(c,o,step(0.84,c));
   vec2 v=vUv-0.5; v.x*=aspect*0.7; c*=1.0-0.22*dot(v,v);
@@ -822,7 +883,7 @@ function dyeAdvect(dt, relax, time) {
   gl.uniform2f(u.simTexel, sim.vel.tx, sim.vel.ty);
   gl.uniform1i(u.uVelocity, sim.vel.read.attach(0)); gl.uniform1i(u.uSource, sim.dye.read.attach(1));
   gl.uniform1f(u.dt, dt); gl.uniform1f(u.relax, relax); gl.uniform1f(u.time, time); gl.uniform1f(u.aspect, aspectNow());
-  gl.uniform1f(u.hueShift, (S.hueShift || 0)); gl.uniform1f(u.ocean, S.ocean ? 1 : 0); gl.uniform1f(u.smoke, S.smoke ? 1 : 0); bindCam(u);
+  gl.uniform1f(u.hueShift, (S.hueShift || 0)); gl.uniform1f(u.ocean, S.ocean || S.space ? 1 : 0); gl.uniform1f(u.smoke, S.smoke ? 1 : 0); bindCam(u);
   blit(sim.dye.write); sim.dye.swap();
 }
 
@@ -884,13 +945,13 @@ function simStepGL(dt, time) {
   gl.disable(gl.BLEND);
   const vt = [sim.vel.tx, sim.vel.ty];
   let u = P.force.bind(); gl.uniform2f(u.texelSize, ...vt);
-  gl.uniform1i(u.uVelocity, sim.vel.read.attach(0)); gl.uniform1f(u.t, time); gl.uniform1f(u.amp, (0.9 + S.I * 1.4) * dt * (S.ocean ? 0.35 : S.smoke ? 0.45 : 1)); gl.uniform1f(u.aspect, aspectNow());
-  gl.uniform1i(u.uDye, sim.dye.read.attach(1)); gl.uniform1f(u.buoy, S.smoke ? dt * 95 : 0);
+  gl.uniform1i(u.uVelocity, sim.vel.read.attach(0)); gl.uniform1f(u.t, time); gl.uniform1f(u.amp, (0.9 + S.I * 1.4) * dt * (S.ocean ? 0.35 : S.smoke ? 0.7 : 1)); gl.uniform1f(u.aspect, aspectNow());
+  gl.uniform1i(u.uDye, sim.dye.read.attach(1)); gl.uniform1f(u.buoy, S.smoke ? dt * 120 : 0);
   bindCam(u); if (u.camForce) gl.uniform1f(u.camForce, dt * (S.smoke ? 1700 : 1300));
   blit(sim.vel.write); sim.vel.swap();
   u = P.curl.bind(); gl.uniform2f(u.texelSize, ...vt); gl.uniform1i(u.uVelocity, sim.vel.read.attach(0)); blit(sim.curl);
   u = P.vorticity.bind(); gl.uniform2f(u.texelSize, ...vt);
-  gl.uniform1i(u.uVelocity, sim.vel.read.attach(0)); gl.uniform1i(u.uCurl, sim.curl.attach(1)); gl.uniform1f(u.curl, S.ocean ? 3 : S.smoke ? 21 : 4.8); gl.uniform1f(u.dt, dt);
+  gl.uniform1i(u.uVelocity, sim.vel.read.attach(0)); gl.uniform1i(u.uCurl, sim.curl.attach(1)); gl.uniform1f(u.curl, S.ocean ? 3 : S.smoke ? 2.0 : 4.8); gl.uniform1f(u.dt, dt);
   blit(sim.vel.write); sim.vel.swap();
   u = P.divergence.bind(); gl.uniform2f(u.texelSize, ...vt); gl.uniform1i(u.uVelocity, sim.vel.read.attach(0)); blit(sim.div);
   u = P.clear.bind(); gl.uniform2f(u.texelSize, ...vt); gl.uniform1i(u.uTexture, sim.pres.read.attach(0)); gl.uniform1f(u.value, 0.8);
@@ -902,10 +963,10 @@ function simStepGL(dt, time) {
   blit(sim.vel.write); sim.vel.swap();
   u = P.advect.bind(); gl.uniform2f(u.texelSize, ...vt);
   gl.uniform1i(u.uVelocity, sim.vel.read.attach(0)); gl.uniform1i(u.uSource, sim.vel.read.attach(0));
-  gl.uniform1f(u.dt, dt); gl.uniform1f(u.dissipation, S.ocean ? 0.7 : S.smoke ? 0.45 : CFG.VEL_DISS);
+  gl.uniform1f(u.dt, dt); gl.uniform1f(u.dissipation, S.ocean ? 0.7 : S.smoke ? 0.3 : CFG.VEL_DISS);
   blit(sim.vel.write); sim.vel.swap();
   if (S.ocean) ripStep(dt);
-  dyeAdvect(dt, 1 - Math.pow(1 - (S.ocean ? (CAM.live ? 0.07 : 0.015) : (CAM.live ? 0.05 : CFG.RELAX)), dt * 60), time);
+  dyeAdvect(dt, 1 - Math.pow(1 - (S.space ? (CAM.live ? 0.06 : 0.011) : S.ocean ? (CAM.live ? 0.07 : 0.015) : (CAM.live ? 0.05 : CFG.RELAX)), dt * 60), time);
 }
 
 function render(pulse, flash, tilt) {
@@ -914,7 +975,8 @@ function render(pulse, flash, tilt) {
   if (S.space) {
     u = P.space.bind(); gl.uniform2f(u.texelSize, sim.scene.tx, sim.scene.ty);
     gl.uniform1i(u.uNoise, noiseAttach(5)); gl.uniform1i(u.uVel, sim.vel.read.attach(2));
-    gl.uniform1f(u.camZ, S.camZ); gl.uniform1f(u.warp, S.warp || 0); gl.uniform2f(u.look, S.lookV[0], S.lookV[1]); gl.uniform1f(u.time, S.time); gl.uniform1f(u.aspect, a); gl.uniform1f(u.energy, S.I);
+    gl.uniform1f(u.camZ, S.camZ); gl.uniform1f(u.warp, S.warp || 0); gl.uniform1i(u.uDye, sim.dye.read.attach(1)); gl.uniform1f(u.hueK, S.hueK || 0); gl.uniform1f(u.pulse, pulse);
+    const hd = S.handL; gl.uniform4f(u.hand, hd ? hd.p[0] : 0, hd ? hd.p[1] : 0, hd ? hd.p[2] : 0, hd ? hd.w : 0); gl.uniform3fv(u.handC, hd ? hd.c : [1, 1, 1]); gl.uniform2f(u.look, S.lookV[0], S.lookV[1]); gl.uniform1f(u.time, S.time); gl.uniform1f(u.aspect, a); gl.uniform1f(u.energy, S.I);
     const bp = new Float32Array(16), bc = new Float32Array(16);
     S.spB.forEach((b, i) => { bp.set([b.x, b.y, b.z, b.t0], i * 4); bc.set([b.c[0], b.c[1], b.c[2], 1], i * 4); });
     gl.uniform4fv(u['bP[0]'], bp); gl.uniform4fv(u['bC[0]'], bc);
@@ -955,7 +1017,7 @@ function render(pulse, flash, tilt) {
   gl.uniform1i(u.uDye, sim.dye.read.attach(0)); gl.uniform1i(u.uHgt, sim.hA.attach(1));
   gl.uniform2f(u.tilt, tilt[0], tilt[1]); gl.uniform1f(u.depth, (S.ocean ? 0.13 : CFG.DEPTH) * (1 + pulse * 0.08));
   gl.uniform1f(u.aspect, a); gl.uniform1f(u.energy, S.I); gl.uniform1f(u.pulse, pulse); gl.uniform1f(u.time, S.time);
-  gl.uniform1i(u.uVel, sim.vel.read.attach(2)); gl.uniform1f(u.ocean, S.ocean ? 1 : 0);
+  gl.uniform1i(u.uVel, sim.vel.read.attach(2)); gl.uniform1f(u.ocean, S.ocean ? 1 : 0); gl.uniform1f(u.aur, S.aur || 0);
   if (sim.rip) { gl.uniform1i(u.uRip, sim.ripS.attach(4)); gl.uniform2f(u.ripTx, sim.rip.tx, sim.rip.ty); gl.uniform3f(u.ripM, ...sim.ripM); }
   blit(sim.scene);
   }
@@ -968,6 +1030,8 @@ function render(pulse, flash, tilt) {
   u = P.final.bind(); gl.uniform2f(u.texelSize, 1 / gl.drawingBufferWidth, 1 / gl.drawingBufferHeight);
   gl.uniform1i(u.uScene, sim.scene.attach(0)); gl.uniform1i(u.uB1, sim.bA.attach(1)); gl.uniform1i(u.uB2, sim.cB.attach(2));
   gl.uniform1f(u.b1, 0.28 + S.I * 0.15 + pulse * 0.1); gl.uniform1f(u.b2, 0.36 + S.I * 0.25 + pulse * 0.14); gl.uniform1f(u.flash, S.ocean ? flash * 0.4 : flash); gl.uniform1f(u.aspect, a);
+  gl.uniform1f(u.spaceOn, S.space ? 1 : 0);
+  if (S.space && S.camB) { gl.uniform1f(u.time, S.time); gl.uniform3fv(u.cF, S.camB.fw); gl.uniform3fv(u.cR, S.camB.rt); gl.uniform3fv(u.cU, S.camB.up); gl.uniform4fv(u['bcn[0]'], S.bcnU); gl.uniform3fv(u['bcnC[0]'], S.bcnCU); }
   if (S.ocean) gl.uniform3f(u.flashCol, 0.6, 0.8, 1.0); else if (S.space) gl.uniform3f(u.flashCol, 0.32, 0.3, 0.45); else if (S.smoke) gl.uniform3f(u.flashCol, 1.0, 0.55, 0.22); else gl.uniform3f(u.flashCol, 1.0, 0.85, 0.65);
   blit(null);
 }
@@ -1757,6 +1821,12 @@ function modeText() {
   $('#mode').textContent = DSN.mode === 'live' ? 'Live from NASA right now.' : DSN.mode === 'sim' ? 'Simulated here, starting from a real NASA reading.' : 'Connecting to NASA…';
 }
 let dataTimer = null;
+function dataDefault() {
+  const d = $('#data');
+  if (S.space) d.innerHTML = '<b>Each bright star with rays</b> is a real spacecraft NASA is listening to right now. When its signal reaches Earth, it flies to you.<span class="mode" id="mode"></span>';
+  else { d.innerHTML = DATA_DEFAULT; const w = $('#sigWord'); if (w) w.textContent = sigWord(); }
+  modeText();
+}
 const DATA_DEFAULT = $('#data').innerHTML;
 function arrival() {
   if (!DSN.links.length) return;
@@ -1766,16 +1836,17 @@ function arrival() {
   const side = Math.floor(Math.random() * 4), k = 0.2 + Math.random() * 0.6;
   const start = [[k, 1.02], [1.02, k], [k, -0.02], [-0.02, k]][side];
   const aim = [0.5 + (Math.random() - 0.5) * 0.3, 0.5 + (Math.random() - 0.5) * 0.3];
-  S.jets.push({ x: start[0], y: start[1], tx: aim[0], ty: aim[1], t0: S.time, dur: 1.6 + (L.ow > 600 ? 0.8 : 0) });
+  if (!S.space) S.jets.push({ x: start[0], y: start[1], tx: aim[0], ty: aim[1], t0: S.time, dur: 1.6 + (L.ow > 600 ? 0.8 : 0) });
   S.flash = Math.max(S.flash, 0.5);
   if (S.space) spaceSignal(L.ow > 600, L);
+  if (S.ocean) S.aur = 1.9;   /* every signal sets the aurora alight */
   signalSound(L.ow > 3600);
   const d = $('#data'), b = document.createElement('b'), m = document.createElement('span');
   b.textContent = nameOf(L.sc); m.className = 'mode'; m.id = 'mode';
   d.textContent = '';
   d.append('A signal from ', b, (S.ocean ? ' just arrived as light.' : S.smoke ? ' just arrived as embers.' : S.space ? ' just flew in as starlight.' : ' just poured in.') + ` It left ${fmtDur(L.ow)} ago from ${fmtKm(L.range)} away, and reached NASA's dish in ${STATIONS[L.station].name}.`, m);
   modeText(); d.classList.add('flash'); setTimeout(() => d.classList.remove('flash'), 1600);
-  clearTimeout(dataTimer); dataTimer = setTimeout(() => { d.innerHTML = DATA_DEFAULT; modeText(); const w = $('#sigWord'); if (w) w.textContent = sigWord(); }, 11000);
+  clearTimeout(dataTimer); dataTimer = setTimeout(dataDefault, 11000);
 }
 
 /* ================= Play ================= */
@@ -1790,51 +1861,115 @@ Object.assign(S, { space: false, camZ: 0, lookV: [0, 0], spB: [], spBi: 0, sig: 
 const camPathJS = z => [Math.sin(z * 0.045) * 2.2 + Math.sin(z * 0.013) * 3.0, Math.cos(z * 0.037) * 1.4, z];
 const SPACE_COLS = [[1.0, 0.74, 0.48], [0.36, 0.74, 1.0], [1.0, 0.42, 0.8], [0.62, 0.48, 1.0]];
 /* a tap lights the dark: a shock wave of light expands through the gas where you touched */
+/* ---- the camera, shared with the shader ---- */
+const v3 = { n: v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }, dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], mix: (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k] };
+function camBasis() {
+  const ro = camPathJS(S.camZ), c4 = camPathJS(S.camZ + 4);
+  const fw = v3.n([c4[0] - ro[0] + S.lookV[0] * 1.1, c4[1] - ro[1] + S.lookV[1] * 1.1, c4[2] - ro[2]]);
+  const rl = Math.sin(S.camZ * 0.021) * 0.14 - S.lookV[0] * 0.12, rt = v3.n(v3.cross([Math.sin(rl), Math.cos(rl), 0], fw)), up = v3.cross(fw, rt);
+  return (S.camB = { ro, fw, rt, up });
+}
+/* world point to screen (sx across in units of screen height, sy up; 0,0 is the centre) */
+function project(p) { const B = S.camB, v = [p[0] - B.ro[0], p[1] - B.ro[1], p[2] - B.ro[2]], vz = v3.dot(v, B.fw); return { sx: v3.dot(v, B.rt) * 1.2 / Math.max(vz, 1e-3), sy: v3.dot(v, B.up) * 1.2 / Math.max(vz, 1e-3), vz }; }
+/* a point on the fluid (0..1) to a world point D ahead of us */
+function unproject(x, y, D) { const B = S.camB || camBasis(), a = aspectNow(), sx = (x - 0.5) / 0.88 * a, sy = (y - 0.5) / 0.88, k = D / 1.2;
+  return [B.ro[0] + (B.fw[0] * 1.2 + B.rt[0] * sx + B.up[0] * sy) * k, B.ro[1] + (B.fw[1] * 1.2 + B.rt[1] * sx + B.up[1] * sy) * k, B.ro[2] + (B.fw[2] * 1.2 + B.rt[2] * sx + B.up[2] * sy) * k]; }
 function spaceBurst(x, y, power) {
-  const a = aspectNow(), u = 0.5 + (x - 0.5) / 0.88, v = 0.5 + (y - 0.5) / 0.88, D = 6.5 + Math.random() * 2;
-  const c = camPathJS(S.camZ + D), sx = (u - 0.5) * a * D / 1.2, sy = (v - 0.5) * D / 1.2;
-  const b = { x: c[0] + sx + S.lookV[0] * D, y: c[1] + sy + S.lookV[1] * D, z: c[2], t0: S.time, c: SPACE_COLS[S.spBi % SPACE_COLS.length].map(k => k * Math.min(1.3, 0.6 + power * 0.6)) };
+  const p = unproject(x, y, 6.5 + Math.random() * 2);
+  const b = { x: p[0], y: p[1], z: p[2], t0: S.time, c: SPACE_COLS[S.spBi % SPACE_COLS.length].map(k => k * Math.min(1.3, 0.6 + power * 0.6)) };
   if (S.spB.length < 4) S.spB.push(b); else S.spB[S.spBi % 4] = b;
   S.spBi++; S.warp = Math.min(3, S.warp + power * 1.2);
 }
-/* a real NASA signal arrives as a bright star racing out of the deep toward us, lighting the clouds it passes */
-function spaceSignal(far, L) { S.sig = { name: L ? nameOf(L.sc) : '', sub: L ? `left ${fmtDur(L.ow)} ago · ${fmtKm(L.range)}` : '', t0: S.time, dur: far ? 4.2 : 3.2, ox: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 5), oy: (Math.random() - 0.5) * 6 }; }
+/* ---- the live sky: every spiked star is a spacecraft NASA is listening to right now ---- */
+const BCN_SLOTS = [[-19, 11], [14, 14], [-10, -12], [22, -6], [-25, -3], [4, 17]];
+const BCN_COLS = [[1, 0.86, 0.66], [0.7, 0.85, 1], [1, 0.74, 0.82], [0.72, 1, 0.9], [1, 1, 1], [0.84, 0.78, 1]];
+const BCN_MAX = PHONE ? 4 : 6;
+Object.assign(S, { bcns: [], bcnU: new Float32Array(24), bcnCU: new Float32Array(18), bcnT: 0, hueK: 0, handL: null });
+function bcnSub(L) { return `${fmtKm(L.range)} · light takes ${fmtDur(L.ow)}`; }
+function bcnSync() {
+  if (!DSN.links.length) return;
+  const uniq = []; for (const l of DSN.links) if (!uniq.some(u => u.sc === l.sc)) uniq.push(l);
+  uniq.sort((a, b) => b.ow - a.ow);
+  /* the farthest travellers first, then a spread of the rest */
+  const pick = uniq.slice(0, 2); for (let i = 2; pick.length < BCN_MAX && i < uniq.length; i += Math.max(1, Math.floor((uniq.length - 2) / (BCN_MAX - 2)))) pick.push(uniq[i]);
+  for (let i = 0; i < BCN_MAX; i++) {
+    const cur = S.bcns[i];
+    if (cur && DSN.links.some(l => l.sc === cur.L.sc)) { cur.L = DSN.links.find(l => l.sc === cur.L.sc); continue; }
+    const L = pick.find(l => !S.bcns.some(b => b && b.L.sc === l.sc)); if (!L) continue;
+    S.bcns[i] = { L, tx: 0, last: -99, k: 0, el: (cur && cur.el) || null, shown: '' };
+  }
+}
+function bcnPos(i) { const c = camPathJS(S.camZ + 70), o = BCN_SLOTS[i], kx = Math.max(0.3, Math.min(2.1, aspectNow() / 1.7)); return [c[0] + o[0] * kx, c[1] + o[1], c[2]]; }
+function bcnStep(dt) {
+  S.bcnT -= dt; if (S.bcnT <= 0) { S.bcnT = 6; bcnSync(); }
+  const box = $('#bcns'), a = aspectNow();
+  for (let i = 0; i < 6; i++) {
+    const b = S.bcns[i]; if (!b) { S.bcnU[i * 4 + 2] = 0; continue; }
+    b.k = Math.min(1, b.k + dt * 0.5); b.tx = Math.max(0, b.tx - dt * 0.45);
+    if (S.sig && S.sig.bi === i) b.tx = 1;
+    const pr = project(bcnPos(i)), live = 0.3 + 0.07 * Math.sin(S.time * (0.9 + i * 0.23) + i * 2.1);
+    S.bcnU.set([pr.sx, pr.sy, pr.vz > 1 ? b.k * (live + b.tx * 0.7) : 0, b.tx], i * 4); S.bcnCU.set(BCN_COLS[i], i * 3);
+    if (!box) continue;
+    if (!b.el) { b.el = document.createElement('p'); b.el.className = 'bcn'; b.el.append(document.createElement('b'), document.createElement('span')); box.append(b.el); }
+    const key = b.L.sc + '|' + Math.round(b.L.ow);
+    const txNow = S.sig && S.sig.bi === i, key2 = key + (txNow ? '|tx' : '');
+    if (b.shown !== key2) { b.shown = key2; b.el.firstChild.textContent = nameOf(b.L.sc); b.el.lastChild.textContent = txNow ? `signal arriving · sent ${fmtDur(b.L.ow)} ago` : bcnSub(b.L); }
+    const u = 0.5 + pr.sx / a, w = 0.5 - pr.sy, on = pr.vz > 1 && u > 0.03 && u < 0.9 && w > 0.1 && w < 0.9;
+    b.el.style.transform = `translate(${(u * innerWidth).toFixed(1)}px,${(w * innerHeight).toFixed(1)}px)`;
+    b.el.classList.toggle('on', on && b.k > 0.5); b.el.classList.toggle('tx', b.tx > 0.3);
+  }
+}
+/* a real NASA signal leaves its spacecraft's star and races to us, lighting the clouds it passes */
+function spaceSignal(far, L) {
+  if (!S.bcns.length) bcnSync();
+  let bi = L ? S.bcns.findIndex(b => b && b.L.sc === L.sc) : -1;
+  if (bi < 0 && L) {   /* not in the sky yet: it takes the place of whoever has been quiet longest */
+    bi = 0; for (let i = 1; i < BCN_MAX; i++) if (!S.bcns[i] || (S.bcns[bi] && S.bcns[i].last < S.bcns[bi].last)) bi = i;
+    S.bcns[bi] = { L, tx: 0, last: -99, k: 0.6, el: S.bcns[bi] ? S.bcns[bi].el : null, shown: '' };
+  }
+  if (bi >= 0 && S.bcns[bi]) S.bcns[bi].last = S.time;
+  S.sig = { bi, name: L ? nameOf(L.sc) : '', sub: L ? `signal sent ${fmtDur(L.ow)} ago` : '', t0: S.time, dur: far ? 4.6 : 3.8 };
+}
 /* the spacecraft's name rides beside its signal as it flies in */
 function sigTag(p, k) {
   const el = $('#sigTag'); if (!el) return;
-  if (!p || !S.sig || !S.sig.name) { el.classList.remove('on'); return; }
-  const n = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); }, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const ro = camPathJS(S.camZ), c4 = camPathJS(S.camZ + 4);
-  const fw = n([c4[0] - ro[0] + S.lookV[0] * 1.1, c4[1] - ro[1] + S.lookV[1] * 1.1, c4[2] - ro[2]]);
-  const rl = Math.sin(S.camZ * 0.021) * 0.14 - S.lookV[0] * 0.12, rt = n(cross([Math.sin(rl), Math.cos(rl), 0], fw)), up = cross(fw, rt);
-  const v = [p[0] - ro[0], p[1] - ro[1], p[2] - ro[2]], vz = dot(v, fw); if (vz < 0.5) { el.classList.remove('on'); return; }
-  const a = aspectNow(), sx = dot(v, rt) * 1.2 / vz, sy = dot(v, up) * 1.2 / vz;
-  const u = 0.5 + sx / a, w = 0.5 + sy;
+  if (!p || !S.sig || !S.sig.name || S.sig.bi >= 0) { el.classList.remove('on'); return; }   /* its own star already carries the name */
+  const pr = project(p), a = aspectNow(), u = 0.5 + pr.sx / a, w = 0.5 + pr.sy;
+  if (pr.vz < 0.5) { el.classList.remove('on'); return; }
   el.style.left = (u * 100).toFixed(2) + '%'; el.style.top = ((1 - w) * 100).toFixed(2) + '%';
   if (el.dataset.n !== S.sig.name) { el.dataset.n = S.sig.name; el.innerHTML = ''; const b = document.createElement('b'); b.textContent = S.sig.name; const sm = document.createElement('span'); sm.textContent = S.sig.sub; el.append(b, sm); }
-  el.classList.toggle('on', k > 0.06 && k < 0.9 && u > 0.02 && u < 0.98 && w > 0.04 && w < 0.96);
+  el.classList.toggle('on', k > 0.22 && k < 0.93 && u > 0.02 && u < 0.98 && w > 0.04 && w < 0.96);
 }
 function spaceStep(dt, mx, my) {
   S.warp *= Math.exp(-dt * 0.9);
-  S.camZ += dt * (1.5 + S.I * 3.2 + S.warp * 2.2);
-  const tl = [(mx - 0.5) * 0.5 + Math.sin(S.time * 0.07) * 0.06, (my - 0.5) * 0.35 + Math.cos(S.time * 0.05) * 0.04];
-  S.lookV[0] += (tl[0] - S.lookV[0]) * Math.min(1, dt * 1.6); S.lookV[1] += (tl[1] - S.lookV[1]) * Math.min(1, dt * 1.6);
+  S.camZ += dt * (1.5 + S.I * 3.2 + S.warp * 2.2 + Math.min(2, S.motion) * 1.2);
+  S.hueK += dt * (0.008 + 0.035 * S.I);
+  const tl = [(mx - 0.5) * 0.95 + Math.sin(S.time * 0.07) * 0.06, (my - 0.5) * 0.6 + Math.cos(S.time * 0.05) * 0.04];
+  S.lookV[0] += (tl[0] - S.lookV[0]) * Math.min(1, dt * 1.8); S.lookV[1] += (tl[1] - S.lookV[1]) * Math.min(1, dt * 1.8);
+  camBasis();
+  /* your hand is a light inside the cloud: it follows you, brightens as you move, and changes colour as it goes */
+  { const tp = unproject(mx, my, 6.5), h = S.handL || (S.handL = { p: tp, w: 0, c: [1, 0.8, 0.6] });
+    h.p = v3.mix(h.p, tp, Math.min(1, dt * 9));
+    const tw = (ptrs.size ? 0.4 : 0.14) + Math.min(1.1, S.motion * 0.9); h.w += (tw - h.w) * Math.min(1, dt * (tw > h.w ? 6 : 1.4));
+    const ph = S.time * 0.11 + S.hueK * 2, i0 = Math.floor(ph) % 4, k = ph - Math.floor(ph); h.c = v3.mix(SPACE_COLS[i0], SPACE_COLS[(i0 + 1) % 4], k * k * (3 - 2 * k)); }
   S.sigNow = null;
   if (S.sig) {
     const k = (S.time - S.sig.t0) / S.sig.dur;
-    if (k >= 1) { S.sig = null; spaceBurst(0.5 + S.lookV[0] * 0.3, 0.5, 1.4); S.flash = Math.max(S.flash, 0.8); sigTag(null); }
+    if (k >= 1) { S.sig = null; spaceBurst(0.5, 0.5, 1.5); S.flash = Math.max(S.flash, 0.9); S.kickPulse = 1; sigTag(null); }
     else {
-      const at = kk => { const e = kk * kk * (3 - 2 * kk), z = S.camZ + 42 - 39 * e, c = camPathJS(z);
-        return [c[0] + S.sig.ox * (1 - e) + S.lookV[0] * (z - S.camZ), c[1] + S.sig.oy * (1 - e) + S.lookV[1] * (z - S.camZ) * 0.7, z]; };
-      const p = at(k), q = at(Math.max(0, k - 0.18)), e = k * k * (3 - 2 * k);
-      S.sigNow = { x: p[0], y: p[1], z: p[2], w: Math.min(1, k * 4) * (0.6 + e * 0.8), d: [q[0] - p[0], q[1] - p[1], Math.max(1.5, q[2] - p[2])] };
+      const from = S.sig.bi >= 0 ? bcnPos(S.sig.bi) : camPathJS(S.camZ + 60), to = unproject(0.5, 0.5, 2.6);
+      const at = kk => v3.mix(from, to, Math.pow(Math.max(0, kk), 2.4));
+      const p = at(k), q = at(k - 0.1), e = Math.pow(k, 2.4);
+      S.sigNow = { x: p[0], y: p[1], z: p[2], w: Math.min(1, k * 5) * (0.55 + e * 0.9), d: [q[0] - p[0], q[1] - p[1], Math.max(1.2, q[2] - p[2])] };
       sigTag(p, k);
     }
   }
+  bcnStep(dt);
 }
 const ptrs = new Map();
-function toUV(e) { const r = cv.getBoundingClientRect(); return [0.5 + ((e.clientX - r.left) / r.width - 0.5) * 0.88, 0.5 + (0.5 - (e.clientY - r.top) / r.height) * 0.88]; }
+const SEA_HZ = 0.71;   /* in Ocean the sea fills the screen below the horizon, so a touch is mapped onto the water */
+function toUV(e) { const r = cv.getBoundingClientRect(); let sy = 1 - (e.clientY - r.top) / r.height; if (S.ocean) sy = Math.min(0.97, sy / SEA_HZ); return [0.5 + ((e.clientX - r.left) / r.width - 0.5) * 0.88, 0.5 + (sy - 0.5) * 0.88]; }
 function ptr(id, uv) { let p = ptrs.get(id); if (!p) { p = { x: uv[0], y: uv[1], sx: uv[0], sy: uv[1], dist: 0, speed: 0, hue: Math.random(), live: true }; ptrs.set(id, p); } return p; }
 
 cv.addEventListener('pointerdown', e => {
@@ -1930,6 +2065,10 @@ function orbStep(o, target, dt) {
 }
 /* the smoke look's camera modes decide what the fireballs follow and what explodes them */
 function smokeStep(dt) {
+  /* smoke is always rising somewhere: slow plumes drift up from below and lean with the air */
+  { const f = dt * 60, a = aspectNow();
+    for (let i = 0; i < 3; i++) { const ph = S.time * (0.045 + i * 0.017) + i * 2.4, x = 0.5 + 0.42 * Math.sin(ph) * Math.cos(ph * 0.37 + i), puffK = 0.6 + 0.4 * Math.sin(S.time * (0.9 + i * 0.31) + i);
+      smokeSplat(x, 0.02, Math.sin(S.time * 0.23 + i * 1.9) * 120 / Math.max(1, a), 380 * puffK, 0.1, 0, 0.075 * f * puffK, 0); } }
   let newest = null; for (const [, p] of ptrs) newest = p;
   const ptrT = newest ? { x: newest.x, y: newest.y, user: true } : null;
   const autoT = S.hands.auto0 ? { x: S.hands.auto0.sx, y: S.hands.auto0.sy, user: false } : { x: 0.5, y: 0.45, user: false };
@@ -2012,7 +2151,7 @@ function applyLookFlags(look) {
 function setLook(look, save) {
   const was = S.look; applyLookFlags(look);
   $('#bOcean').setAttribute('aria-pressed', String(look === 'ocean')); $('#bColour').setAttribute('aria-pressed', String(look === 'colour')); $('#bSmoke').setAttribute('aria-pressed', String(look === 'smoke')); $('#bSpace').setAttribute('aria-pressed', String(look === 'space'));
-  const w = $('#sigWord'); if (w) w.textContent = sigWord();
+  clearTimeout(dataTimer); dataDefault();
   const sm2 = $('#title small'); if (sm2) sm2.textContent = TITLE_SMALL[look];
   if (save) { try { localStorage.setItem('yv-look', look); } catch (e) { } }
   if (GLOK && sim.dye) {
@@ -2113,7 +2252,7 @@ function frame(now) {
     const j = S.jets[i], k = (S.time - j.t0) / j.dur;
     if (k > 1) { S.jets.splice(i, 1); if (S.smoke) fireBurst(j.tx, j.ty, 0.05, 0.85); continue; }   /* in Smoke a signal is a blazing comet that bursts where it lands */
     const x = j.x + (j.tx - j.x) * k, y = j.y + (j.ty - j.y) * k;
-    if (S.smoke) smokeSplat(x, y, (j.tx - j.x) * 1300, (j.ty - j.y) * 1300, 0.03 + k * 0.025, 0.3 * dt * 60, 0.07 * dt * 60, 0.25 * dt * 60);
+    if (S.smoke) smokeSplat(x, y, (j.tx - j.x) * 1300, (j.ty - j.y) * 1300, 0.04 + k * 0.03, 0.15 * dt * 60, 0.09 * dt * 60, 0.1 * dt * 60);
     else splat(x, y, (j.tx - j.x) * 900, (j.ty - j.y) * 900, -1, 0.14 + k * 0.16, 0.8, 0.35, 0.9);
   }
   S.motion += (motion - S.motion) * Math.min(1, dt * 4);
@@ -2123,8 +2262,9 @@ function frame(now) {
   if (window.__I != null) S.I = window.__I;
   liquid(motion, mx, my);
 
-  arrT -= dt; if (arrT <= 0) { arrival(); arrT = 16 + Math.random() * 10; }
+  arrT -= dt; if (arrT <= 0) { arrival(); arrT = S.space ? 9 + Math.random() * 5 : 16 + Math.random() * 10; }
   S.kickPulse *= Math.exp(-dt * 6); S.flash *= Math.exp(-dt * 3);
+  S.aur = Math.max(0.42 + 0.5 * S.I, (S.aur || 0) * Math.exp(-dt * 0.22));
   if (S.smoke) {
     smokeStep(dt);
     // left alone, the fire shows what it does: it breaks by itself now and then
