@@ -2063,7 +2063,7 @@ cv.addEventListener('pointerdown', e => {
     S.tapBoost = Math.min(0.5, S.tapBoost + 0.25); S.lastReal = S.time; noticed();
     if (CAM.live && CAM.smode === 'motion') { fireBurst(uv[0], uv[1], 0.045, 1); return; }
     S.orb.x = uv[0]; S.orb.y = uv[1];
-    if (S.orb.state === 'live') { explode(); return; }
+    if (S.orb.state === 'live') { p.tap = [performance.now(), e.clientX, e.clientY]; return; }   /* it only breaks on a quick tap and release, never on a hold or a drag */
     puff(uv[0], uv[1], 1); if (S.time - (S.lastDrop || -9) > 0.7) { drop(uv[0], uv[1]); S.lastDrop = S.time; }
     return;
   }
@@ -2076,7 +2076,11 @@ cv.addEventListener('pointermove', e => {
   if (!S.moved) { S.moved = true; noticed(); }
   wake();
 });
-for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) cv.addEventListener(ev, e => { if (e.pointerType !== 'mouse' || ev !== 'pointerup') ptrs.delete(e.pointerId); });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) cv.addEventListener(ev, e => {
+  const p = ptrs.get(e.pointerId);
+  if (p && p.tap) { const t = p.tap; p.tap = null;
+    if (ev === 'pointerup' && S.smoke && S.orb.state === 'live' && performance.now() - t[0] < 280 && Math.hypot(e.clientX - t[1], e.clientY - t[2]) < 14) { const uv = toUV(e); S.orb.x = uv[0]; S.orb.y = uv[1]; explode(); } }
+  if (e.pointerType !== 'mouse' || ev !== 'pointerup') ptrs.delete(e.pointerId); });
 addEventListener('keydown', e => {
   if (e.target.closest('button')) return;
   if (e.key === 'f') toggleFull(); else if (e.key === 'v') setLook(LOOKS[(LOOKS.indexOf(S.look) + 1) % LOOKS.length], true); else if (e.key === 'g') toggleGallery(); else if (e.key === 'm') (A.on ? soundOff() : soundOn());
